@@ -1254,17 +1254,21 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 
 /* ---------- Wer bin ich: Bilder auf Zetteln ---------- */
 .note-img {
-  flex: 1 1 auto; min-height: 0;
+  flex: none; width: 102%; align-self: center;
+  aspect-ratio: 480 / 300; /* genau das Format des Zuschnitts */
   margin: -3% -1% 6%;
   border-radius: 3px;
   overflow: hidden;
   background: rgba(38, 28, 58, 0.12);
   box-shadow: inset 0 0 0 1px rgba(38, 28, 58, 0.14);
 }
-.note-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.note.has-img { padding-top: 8%; }
-.note.has-img .note-name { flex: 0 0 30%; }
-.note.has-img .note-hint { -webkit-line-clamp: 1; }
+.note-img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+.note.has-img { padding-top: 8%; padding-bottom: 7%; }
+.note.has-img .note-name { flex: 1 1 0; min-height: 0; }
+.note.has-img .note-hint { font-size: 0.72rem; line-height: 1.2; }
+/* Hinweis und Untertitel werden nie zusammengedrückt – der Name passt sich an */
+.note-hint, .note-sub { flex: none; }
+.note-name { flex: 1 1 0; }
 .pick-note .note.has-img { justify-content: flex-start; }
 .pick-note .note.has-img textarea { font-size: 1.35rem !important; max-height: 32%; }
 .pick-note .note-img[hidden] { display: none; }
@@ -1314,3 +1318,17 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .input:focus { border-color: var(--c-yellow); }
 .slot-by { flex-basis: 100%; color: var(--mist); font-size: var(--t-small); }
 .slot.mine .slot-by, .slot:has(.note.mystery) .slot-by { color: var(--chalk); font-weight: 600; }
+
+/* ---------- Bildausschnitt wählen ---------- */
+.crop { display: flex; flex-direction: column; gap: 12px; }
+.crop-frame {
+  width: min(100%, 520px); align-self: center;
+  border-radius: 6px; overflow: hidden; background: #fff;
+  box-shadow: 0 0 0 2px var(--c-yellow), 0 10px 24px -12px rgba(0, 0, 0, 0.8);
+  touch-action: none; cursor: grab; user-select: none;
+}
+.crop-frame:active { cursor: grabbing; }
+.crop-frame:focus-visible { outline: 3px solid var(--c-sky); outline-offset: 3px; }
+.crop-frame canvas { display: block; width: 100%; height: 100%; }
+.crop-zoom { display: flex; align-items: center; gap: 12px; font-weight: 650; }
+.crop-zoom input { flex: 1; accent-color: var(--c-yellow); }
