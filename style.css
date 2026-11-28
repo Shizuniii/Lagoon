@@ -1332,3 +1332,4 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .crop-frame canvas { display: block; width: 100%; height: 100%; }
 .crop-zoom { display: flex; align-items: center; gap: 12px; font-weight: 650; }
 .crop-zoom input { flex: 1; accent-color: var(--c-yellow); }
+.sheet-hint { font-weight: 600; overflow-wrap: anywhere; }

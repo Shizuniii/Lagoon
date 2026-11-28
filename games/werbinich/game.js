@@ -796,6 +796,7 @@ function openPlayer(api, uid) {
     top = `<div class="player-sheet-note">${
       hidden ? noteHTML({ color, key: uid, mystery: true }) : noteHTML({ color, key: uid, name: sec ? sec.name : null, hint: sec && sec.hint, img: sec && sec.img, fit: 34 })
     }</div>`;
+    if (!hidden && sec && sec.hint) top += `<p class="sheet-hint"><span class="muted">Hinweis:</span> ${esc(sec.hint)}</p>`;
     if (G.eachTopics(L)) top += `<p class="muted">Thema: ${esc(topicLabel(G.topicOf(L, uid)))}</p>`;
     if (hidden) top += '<p class="muted">Das bist du. Stell Ja-Nein-Fragen, um herauszufinden, wer du bist.</p>';
     else if (sec && sec.by) top += `<p class="muted">Ausgesucht von ${sec.by === api.uid ? 'dir' : esc(G.playerName(L, sec.by))}.</p>`;

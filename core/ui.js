@@ -136,7 +136,7 @@ export function noteHTML({ color = 'c-yellow', key = '', name = null, hint = nul
   else if (name == null) inner = `<div class="note-name"><span data-fit="${fit}">…</span></div>`;
   else inner = `<div class="note-name"><span data-fit="${f}">${esc(name)}</span></div>`;
   if (pic) inner = `<div class="note-img"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false"></div>${inner}`;
-  if (hint && !mystery) inner += `<div class="note-hint">${esc(hint)}</div>`;
+  if (hint && !mystery) inner += `<div class="note-hint" title="${esc(hint)}">${esc(hint)}</div>`;
   if (sub) inner += `<div class="note-sub">${esc(sub)}</div>`;
   const classes = ['note', color, mystery ? 'mystery' : '', !mystery && name == null ? 'pending' : '', pic ? 'has-img' : '', cls].filter(Boolean).join(' ');
   return `<div class="${classes}" style="--tilt:${tilt(key)}deg">${inner}${extra}</div>`;
