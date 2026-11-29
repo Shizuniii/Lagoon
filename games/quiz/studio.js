@@ -126,7 +126,7 @@ function cellHTML(q, ci, r) {
   const issues = questionIssues(q);
   const mediaIcon = q.media ? ICON[q.media.kind === 'youtube' ? 'video' : q.media.kind] || '' : '';
   const badges = [
-    q.type === 'choice' ? '<span class="ebadge">A–D</span>' : '',
+    q.type === 'choice' ? `<span class="ebadge">A–${'ABCDEF'[Math.max(1, Math.min(6, (q.options || []).filter((o) => String(o || '').trim()).length)) - 1]}</span>` : '',
     q.type === 'estimate' ? '<span class="ebadge">Schätzen</span>' : '',
     q.mode ? `<span class="ebadge">${Q.MODE_LABEL[q.mode]}</span>` : '',
     q.time ? `<span class="ebadge">${ICON.timer}${q.time} s</span>` : '',
