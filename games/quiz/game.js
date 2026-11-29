@@ -298,6 +298,11 @@ function publicMedia(m) {
   return null;
 }
 
+/** Öffentlicher Teil eines Hinweises: Text und Medium (eigene Dateien mit Schlüssel). */
+function publicHint(h) {
+  return { text: String((h && h.text) || '').trim(), media: h && h.media ? publicMedia(h.media) : null };
+}
+
 /** War eine Datei beim Aufdecken noch nicht hochgeladen, kommt sie nach, sobald sie da ist. */
 function attachPendingMedia(api) {
   const st = cur(api);
@@ -307,12 +312,35 @@ function attachPendingMedia(api) {
   if (!question) return;
   const media = q.media && q.media.pending ? publicMedia(question.media) : null;
   const sol = q.solMedia && q.solMedia.pending ? publicMedia(question.solutionMedia) : null;
-  if ((media && !media.pending) || (sol && !sol.pending)) {
+  const src = Q.hintList(question);
+  const shown = Q.list(q.hints);
+  const hints = shown.map((h, i) => (h.media && h.media.pending && src[i] ? { ...h, media: publicMedia(src[i].media) } : h));
+  const hintsDone = hints.some((h, i) => shown[i].media && shown[i].media.pending && h.media && !h.media.pending);
+  if ((media && !media.pending) || (sol && !sol.pending) || hintsDone) {
     mutate(api, (s) => {
       if (!s.q || s.q.key !== q.key) return s;
-      return { ...s, v: (s.v || 0) + 1, q: { ...s.q, ...(media && !media.pending ? { media } : {}), ...(sol && !sol.pending ? { solMedia: sol } : {}) } };
+      const keep = Q.list(s.q.hints).length === hints.length ? { hints } : {};
+      return { ...s, v: (s.v || 0) + 1, q: { ...s.q, ...(media && !media.pending ? { media } : {}), ...(sol && !sol.pending ? { solMedia: sol } : {}), ...(hintsDone ? keep : {}) } };
     });
   }
+}
+
+/** Nächsten Hinweis aufdecken – oder nach dem Schließen alle übrigen (ohne Wirkung auf die Punkte). */
+function revealHints(api, { rest = false } = {}) {
+  mutate(api, (s) => {
+    const question = questionOf(s);
+    if (!s.q || !question) return s;
+    const src = Q.hintList(question);
+    let n = s;
+    do {
+      const i = Q.list(n.q.hints).length;
+      if (!src[i]) break;
+      const next = Q.revealHint(n, { hint: publicHint(src[i]) });
+      if (next === n) break;
+      n = next;
+    } while (rest);
+    return n;
+  });
 }
 
 /** Nur für einzelne Spielende: welche Antworten bei 50:50 verschwinden, was beim Spicken zu sehen ist. */
@@ -537,7 +565,7 @@ function reviewRows(api, st) {
     const ok = row.uid in H.verdicts ? H.verdicts[row.uid] : row.ok;
     const owner = st.q.owner || st.q.picker;
     const stolen = st.q.mode === 'turn' && !!owner && row.uid !== owner;
-    const delta = row.uid in H.custom ? H.custom[row.uid] : ok == null ? 0 : Q.effectiveDelta(st, row.uid, Q.scoreDelta(st.q.value, ok, { stolen, rules: st.rules }));
+    const delta = row.uid in H.custom ? H.custom[row.uid] : ok == null ? 0 : Q.effectiveDelta(st, row.uid, Q.scoreDelta(Q.valueFor(st.q, row.uid), ok, { stolen, rules: st.rules }));
     return { ...row, ok, delta, auto: row.ok, custom: row.uid in H.custom };
   });
 }
@@ -765,7 +793,8 @@ function qheadHTML(st, { question = null } = {}) {
   if (q.stage === 'joker') {
     const type = q.type === 'choice' ? `Auswahl, ${q.nopts} Antworten` : Q.QTYPE_LABEL[q.type] || '';
     const media = q.mkind ? `<span class="qmeta-mode">${ICON[q.mkind === 'youtube' ? 'video' : q.mkind] || ''}mit ${esc(KIND_LABEL[q.mkind] || 'Medium')}</span>` : '';
-    const meta = `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${q.value}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span><span class="qmeta-mode">${esc(type)}</span>${media}</div>`;
+    const hints = q.nhints > 0 ? `<span class="qmeta-mode">${ICON.bulb}${q.nhints} ${q.nhints === 1 ? 'Hinweis' : 'Hinweise'}</span>` : '';
+    const meta = `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${q.value}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span><span class="qmeta-mode">${esc(type)}</span>${media}${hints}</div>`;
     if (question) {
       return `${meta}<p class="qtext">${esc(question.question || '')}</p><p class="muted small">Nur du siehst die Frage schon. Die anderen sehen sie, wenn die Joker-Runde vorbei ist.</p>`;
     }
@@ -779,7 +808,8 @@ function qheadHTML(st, { question = null } = {}) {
     else estText = q.est.scoring === 'farthest' ? 'Die weiteste Schätzung verliert, alle anderen gewinnen.' : 'Die nächste Schätzung gewinnt.';
   }
   const est = estText ? `<p class="est-rule">${esc(estText)}</p>` : '';
-  return `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${q.value}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span>${type}${time}</div>
+  const val = q.full != null && q.value !== q.full ? `<s>${q.full}</s> ${q.value}` : `${q.value}`;
+  return `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${val}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span>${type}${time}</div>
     <p class="qtext">${esc(q.text)}</p>${est}`;
 }
 
@@ -798,6 +828,57 @@ function qmediaHTML(st) {
   if (!q.media) return '';
   if (q.media.pending) return `<div class="qmedia pending"><p>${ICON[q.media.kind === 'youtube' ? 'video' : q.media.kind] || ''} ${esc(KIND_LABEL[q.media.kind] || 'Medium')} wird geladen …</p></div>`;
   return mediaHTML(q.media, { key: q.key });
+}
+
+const HINT_LIVE = ['buzz', 'answer', 'all'];
+const hintWord = (n) => (n === 1 ? 'Hinweis' : 'Hinweise');
+
+/**
+ * Aufgedeckte Hinweise. Der Host sieht dazu den nächsten Hinweis vorab und deckt ihn auf;
+ * jeder Hinweis senkt den Wert, solange die Frage läuft.
+ */
+function qhintsHTML(st, { host = false, question = null } = {}) {
+  const q = st.q;
+  if (!q || !(q.nhints > 0) || q.stage === 'joker') return '';
+  const shown = Q.list(q.hints);
+  const rest = Math.max(0, q.nhints - shown.length);
+  const live = HINT_LIVE.includes(q.stage);
+  const items = shown
+    .map((h, i) => {
+      const m = h.media
+        ? h.media.pending
+          ? `<p class="muted small">${esc(KIND_LABEL[h.media.kind] || 'Medium')} wird geladen …</p>`
+          : mediaHTML(h.media, { key: `${q.key}-h${i}`, native: true, label: `zu Hinweis ${i + 1}` })
+        : '';
+      return `<li class="qhint"><span class="qhint-n">${ICON.bulb}Hinweis ${i + 1}</span>${h.text ? `<p class="qhint-text">${esc(h.text)}</p>` : ''}${m}</li>`;
+    })
+    .join('');
+  const list = items ? `<ol class="qhints">${items}</ol>` : '';
+  const nextVal = Q.valueAt(q, shown.length + 1);
+  let foot = '';
+  if (host) {
+    const src = question ? Q.hintList(question) : [];
+    const next = src[shown.length];
+    if (rest && live) {
+      const preview = next ? `${next.text ? esc(next.text) : ''}${next.media ? ` <em>(mit ${esc(KIND_LABEL[next.media.kind] || 'Medium')})</em>` : ''}` : '';
+      foot = `<div class="qhint-next"><span class="qhint-n">Nächster Hinweis (nur du)</span>${preview ? `<p>${preview}</p>` : ''}
+        <button class="btn secondary" data-action="quiz:hint">${ICON.bulb} Hinweis ${shown.length + 1} aufdecken · danach ${nextVal} Punkte</button>
+        <p class="muted small">Noch ${rest} ${hintWord(rest)}. Jeder senkt den Wert um ${q.hintStep}.${q.mode === 'all' ? ' Wer schon abgegeben hat, behält den Wert von dem Moment.' : ''}</p></div>`;
+    } else if (rest && q.stage === 'closed') {
+      foot = `<div class="row-wrap qhint-rest"><button class="btn ghost" data-action="quiz:hints-rest">${ICON.bulb} Übrige ${rest === 1 ? 'Hinweis' : `${rest} Hinweise`} zeigen</button><span class="muted small">ändert nichts an den Punkten</span></div>`;
+    } else if (rest) {
+      foot = `<p class="muted small">Noch ${rest} ${hintWord(rest)} übrig. Aufdecken geht, solange jemand antworten kann.</p>`;
+    }
+    if (!list && !foot) return '';
+    return `<div class="qhints-box host">${list}${foot}</div>`;
+  }
+  if (rest && live) {
+    foot = `<p class="qhint-more">${ICON.bulb}${shown.length ? `Noch ${rest} ${hintWord(rest)}` : `${rest} ${hintWord(rest)} möglich`}. Mit dem nächsten ist die Frage nur noch ${nextVal} wert.${
+      q.mode === 'all' ? ' Wer früher abgibt, bekommt mehr.' : ''
+    }</p>`;
+  }
+  if (!list && !foot) return '';
+  return `<div class="qhints-box">${list}${foot}</div>`;
 }
 
 const givenText = (q, g) =>
@@ -1331,7 +1412,7 @@ screens['quiz:hostGame'] = {
         <section class="host-main">
           <div data-slot="board"></div>
           <section class="qcard host" data-slot="qcard" hidden>
-            <div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="mctl"></div><div data-slot="qopts"></div><div data-slot="qsol"></div>
+            <div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="mctl"></div><div data-slot="qhints"></div><div data-slot="qopts"></div><div data-slot="qsol"></div>
           </section>
           <div data-slot="stage"></div>
         </section>
@@ -1373,6 +1454,7 @@ screens['quiz:hostGame'] = {
     setHTML(slot(el, 'qhead'), inQ ? qheadHTML(st, { question: veiled ? question : null }) : '');
     setHTML(slot(el, 'qmedia'), inQ ? qmediaHTML(st) : '');
     setHTML(slot(el, 'mctl'), inQ ? mediaControlsHTML(api, st) : '');
+    setHTML(slot(el, 'qhints'), inQ ? qhintsHTML(st, { host: true, question }) : '');
     const optsSt = veiled && question && question.type === 'choice' ? { ...st, q: { ...st.q, options: (question.options || []).map(String) } } : st;
     setHTML(slot(el, 'qopts'), inQ ? qoptsHTML(optsSt, { host: true, question }) : '');
     setHTML(slot(el, 'qsol'), inQ ? hostSolutionBox(st) : '');
@@ -1540,7 +1622,7 @@ screens['quiz:play'] = {
         <aside class="play-side"><div data-slot="scores"></div><div data-slot="jokers"></div></aside>
         <section class="play-main">
           <div data-slot="board"></div>
-          <section class="qcard" data-slot="qcard" hidden><div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="qopts"></div></section>
+          <section class="qcard" data-slot="qcard" hidden><div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="qhints"></div><div data-slot="qopts"></div></section>
           <div data-slot="interaction"></div></section>
       </div>
       <div class="row-wrap play-foot"><button class="btn ghost" data-action="quiz:leave">Raum verlassen</button></div></main>`;
@@ -1570,6 +1652,7 @@ screens['quiz:play'] = {
     slot(el, 'qcard').hidden = !inQ;
     setHTML(slot(el, 'qhead'), inQ ? qheadHTML(st) : '');
     setHTML(slot(el, 'qmedia'), inQ ? qmediaHTML(st) : '');
+    setHTML(slot(el, 'qhints'), inQ ? qhintsHTML(st) : '');
     // Wer gerade selbst auswählt, sieht die Antworten unten zum Antippen – oben nicht noch einmal.
     const picking =
       inQ && st.q.type === 'choice' && !P.sent[`${st.q.key}:${st.q.attempt}`] &&
@@ -1815,13 +1898,16 @@ function syncQuestionMedia(api) {
     roomId: api.roomId,
     now: () => api.b.now(),
     onReady(key) {
-      if (isHost(api, room) || P.readySent[key] || key.endsWith('-sol')) return;
+      if (isHost(api, room) || P.readySent[key] || key !== q.key) return;
       P.readySent[key] = true;
       api.b.sendInput(api.roomId, 'ready', { key }).catch(() => {});
     },
   };
   if (q.media && !q.media.pending) syncMedia(root, q.media, q.key, q.play, ctx);
   if (q.solMedia && !q.solMedia.pending) syncMedia(root, q.solMedia, q.key + '-sol', null, ctx);
+  Q.list(q.hints).forEach((h, i) => {
+    if (h && h.media && !h.media.pending) syncMedia(root, h.media, `${q.key}-h${i}`, null, ctx);
+  });
 }
 
 // Wiedergabe regelmäßig nachziehen (z. B. wenn ein Gerät kurz hängt)
@@ -2076,6 +2162,8 @@ export default {
         return Q.showSolution(s, solutionText(question), question ? publicMedia(question.solutionMedia) : null, extra);
       }),
     'quiz:media': (api, btn) => mutate(api, (s) => Q.setPlay(s, { state: btn.dataset.op, now: api.b.now() })),
+    'quiz:hint': (api) => revealHints(api),
+    'quiz:hints-rest': (api) => revealHints(api, { rest: true }),
     'quiz:timer': (api, btn) => mutate(api, (s) => Q.changeDeadline(s, { now: api.b.now(), op: btn.dataset.op, seconds: 10 })),
     'quiz:jset': (api, btn) => mutate(api, (s) => Q.setJokerSet(s, btn.dataset.type, ((s.jokers && s.jokers.set && s.jokers.set[btn.dataset.type]) || 0) + Number(btn.dataset.d))),
     'quiz:joker': (api, btn) => openJokerSheet(api, btn.dataset.type),

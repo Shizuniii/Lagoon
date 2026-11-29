@@ -12,7 +12,9 @@
 //   board: 0, boards: [{ title, mult, cats: [{ name, values: [..], filled: [..] }] }],
 //   used: { 'b_c_r': { by: uid|null } },
 //   q: null | { key, b, c, r, cat, value, text, media, type, options, unit, est, time, mode, picker, stage,
-//               answering, attempt, tried, buzz, deadline, given, results, winner, solution, play },
+//               answering, attempt, tried, buzz, deadline, given, results, winner, solution, play,
+//               full, nhints, hintStep, hints: [{ text, media }], hv: { uid: Hinweise beim Abgeben } },
+//     value ist der aktuelle Wert: full (Feldwert) minus hintStep je aufgedecktem Hinweis.
 //   history: [{ label, scores }], lastPickAt,
 //   jokers: { set: {typ: anzahl}, left: { uid: {typ: anzahl} } },   // Joker je Person
 //   fx: { double|skip|shield|peek|fifty: { uid: true } },           // Joker-Wirkung für die nächste/aktuelle Frage
@@ -324,8 +326,58 @@ function questionMeta(st, { b, c, r, question, defaultMode = 'turn' }) {
     mode,
     nopts: type === 'choice' ? list(question.options).filter((o) => String(o || '').trim()).length : 0,
     mkind: (question.media && question.media.kind) || null,
+    nhints: hintList(question).length,
     picker: st.turn || null,
   };
+}
+
+// ---------- Hinweise ----------
+
+/** Die Hinweise einer Frage aus dem lokalen Quiz: nur die mit Text oder Medium. */
+export function hintList(question) {
+  return list(question && question.hints).filter((h) => h && (String(h.text || '').trim() || (h.media && h.media.kind)));
+}
+
+/**
+ * Um wie viele Punkte jeder aufgedeckte Hinweis den Wert senkt. Die Frage selbst ist die erste Stufe
+ * mit vollen Punkten. Automatisch: gleich große Stufen, bei 400 und 3 Hinweisen also 400, 300, 200, 100.
+ * cost = eigener Abzug in Feldpunkten (wird wie der Feldwert mit dem Board-Faktor multipliziert).
+ */
+export function hintStep(value, n, { cost = 0, mult = 1 } = {}) {
+  if (!(n > 0) || !(value > 0)) return 0;
+  if (Number(cost) > 0) return Math.round(Number(cost) * (mult || 1));
+  const raw = value / (n + 1);
+  return value >= 50 ? Math.max(10, Math.round(raw / 10) * 10) : Math.max(1, Math.round(raw));
+}
+
+/** Wert der Frage, nachdem k Hinweise aufgedeckt sind (nie unter 0). */
+export function valueAt(q, k) {
+  const full = q && q.full != null ? q.full : (q && q.value) || 0;
+  return Math.max(0, full - Math.max(0, k) * ((q && q.hintStep) || 0));
+}
+
+/** Wert für eine Person: Bei „Alle“ zählt, wie viele Hinweise offen waren, als sie abgegeben hat. */
+export function valueFor(q, uid) {
+  if (!q) return 0;
+  if (q.hv && uid in q.hv) return valueAt(q, q.hv[uid]);
+  return q.value;
+}
+
+/**
+ * Host deckt den nächsten Hinweis auf. Solange die Frage läuft, sinkt der Wert. Nach dem Schließen
+ * lassen sich die übrigen Hinweise noch zeigen, an den Punkten ändert das nichts mehr.
+ * hint = öffentlicher Teil ({ text, media }) – er kommt erst jetzt in den Spielstand.
+ */
+export function revealHint(st, { hint }) {
+  const q = st.q;
+  if (!q || !hint || !(q.nhints > 0)) return st;
+  const shown = list(q.hints);
+  if (shown.length >= q.nhints) return st;
+  const live = ['buzz', 'answer', 'all'].includes(q.stage);
+  if (!live && q.stage !== 'closed') return st;
+  const clean = { text: String(hint.text || '').slice(0, 300), media: hint.media || null };
+  const hints = [...shown, clean];
+  return bump({ ...st, q: { ...q, hints, value: live ? valueAt(q, hints.length) : q.value } });
 }
 
 const EMPTY_Q = {
@@ -346,6 +398,8 @@ const EMPTY_Q = {
   solution: null,
   play: null,
   joker: null,
+  hints: [],
+  hv: null,
 };
 
 /**
@@ -398,8 +452,17 @@ function startQuestion(st, base, { question, now, window, media }) {
   const type = base.type;
   const own = Math.max(0, Math.min(600, Math.round(Number(question.time) || 0)));
   const time = own || st.rules.answerTime || 0;
+  const board = st.boards[base.b];
+  const full = base.full != null ? base.full : base.value;
+  const nhints = hintList(question).length;
   const q = {
     ...base,
+    full,
+    value: full,
+    nhints,
+    hintStep: hintStep(full, nhints, { cost: question.hintCost, mult: (board && board.mult) || 1 }),
+    hints: [],
+    hv: null,
     text: String(question.question || ''),
     media: media || null,
     options: type === 'choice' ? list(question.options).map(String) : null,
@@ -535,7 +598,9 @@ export function receiveAnswer(st, uid, answer) {
     // kennt bis zum Auswerten nur der Host (fillAnswers setzt sie dann ein).
     const all = { ...(q.given || {}), [uid]: true };
     const done = list(st.order).filter((u) => !sitsOut(st, u)).every((u) => all[u]);
-    return bump({ ...st, q: { ...q, given: all, stage: done ? 'review' : 'all' } });
+    // Mit Hinweisen: Wer früher abgibt, bekommt den höheren Wert von diesem Moment.
+    const hv = q.nhints > 0 ? { ...(q.hv || {}), [uid]: list(q.hints).length } : q.hv || null;
+    return bump({ ...st, q: { ...q, given: all, hv, stage: done ? 'review' : 'all' } });
   }
   return st;
 }
@@ -784,7 +849,7 @@ export function proposal(st, question) {
     given: row.given,
     ok: row.ok,
     reason: row.reason,
-    delta: row.ok == null ? 0 : effectiveDelta(st, row.uid, scoreDelta(q.value, row.ok, { stolen: stolenFor(row.uid), rules: st.rules })),
+    delta: row.ok == null ? 0 : effectiveDelta(st, row.uid, scoreDelta(valueFor(q, row.uid), row.ok, { stolen: stolenFor(row.uid), rules: st.rules })),
   }));
 }
 
@@ -799,14 +864,14 @@ export function judge(st, verdicts, { now, custom = {}, window = 600 } = {}) {
   const scores = { ...(s.scores || {}) };
   let winner = null;
   entries.forEach(([uid, ok]) => {
-    const delta = uid in custom ? Math.round(Number(custom[uid]) || 0) : effectiveDelta(st, uid, scoreDelta(q.value, ok, { stolen: stolenFor(uid), rules: st.rules }));
+    const delta = uid in custom ? Math.round(Number(custom[uid]) || 0) : effectiveDelta(st, uid, scoreDelta(valueFor(q, uid), ok, { stolen: stolenFor(uid), rules: st.rules }));
     scores[uid] = uid in custom ? (scores[uid] || 0) + delta : applyScore(scores[uid], delta, st.rules);
     results.push({ uid, ok: ok === true, delta });
     if (ok === true && !winner) winner = uid;
     tried[uid] = true;
   });
   const history = list(s.history);
-  history[history.length - 1].label = `${q.cat} ${q.value}`;
+  history[history.length - 1].label = `${q.cat} ${q.full != null ? q.full : q.value}`;
   history[history.length - 1].deltas = Object.fromEntries(results.slice(list(q.results).length).map((r) => [r.uid, r.delta]));
   s = { ...s, history, scores, q: { ...q, results, tried, given: q.given } };
 

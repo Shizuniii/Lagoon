@@ -13,6 +13,7 @@
     "time: Timer in Sekunden für diese Frage. 0 oder weglassen = kein Timer.",
     "media: Bild, Video oder Ton zur Frage als Link (https://…), z. B. \"media\": { \"src\": \"https://www.youtube.com/watch?v=…\", \"start\": 30, \"end\": 45 }. YouTube-Links gehen auch. start und end in Sekunden schneiden einen Ausschnitt aus. autoplay: false = erst abspielen, wenn du drückst.",
     "solutionMedia: Medium, das zusammen mit „Lösung allen zeigen“ erscheint.",
+    "hints: bis zu 6 Hinweise, die du im Spiel nacheinander aufdeckst. Die Frage selbst bringt die vollen Punkte, jeder Hinweis senkt den Wert, bei 400 Punkten und 3 Hinweisen also 400, 300, 200, 100. Ein Hinweis ist ein Text oder { \"text\": \"…\", \"media\": { \"src\": \"https://…\" } }. hintCost: eigener Abzug pro Hinweis, weglassen = gleich große Stufen.",
     "Eigene Dateien (statt Links) fügst du im Editor mit „Datei wählen“ hinzu. Beim Exportieren kommen sie mit in die Datei.",
     "note: Notiz, die nur du als Host siehst, z. B. eine Quelle oder ein Hintergrund zur Antwort.",
     "Eine Frage ohne Text (question leer) bleibt auf dem Board ein leeres Feld."
@@ -39,7 +40,7 @@
             { "value": 100, "type": "estimate", "question": "Schätzfrage für alle: Die nächste Schätzung gewinnt.", "number": 250, "mode": "all", "scoring": "closest" },
             { "value": 200, "type": "choice", "question": "Frage für alle: Alle antworten gleichzeitig.", "options": ["Antwort A", "Antwort B", "Antwort C", "Antwort D"], "correct": 3, "mode": "all" },
             { "value": 300, "question": "", "answer": "" },
-            { "value": 400, "question": "", "answer": "" }
+            { "value": 400, "question": "Frage mit Hinweisen: Welche Fähigkeit ist gemeint? Sie gibt dem Zaubernden und einem Verbündeten einen Schild.", "answer": "Thresh W", "accept": ["Dunkler Weg", "Laterne"], "mode": "solo", "hints": ["Dafür wirft er einen Gegenstand an eine Stelle, wo er kurz liegen bleibt.", "Den vollen Effekt bekommt nur, wer selbst darauf klickt.", "Wer klickt, wird über eine große Strecke zum Zaubernden gezogen."] }
           ]
         }
       ]

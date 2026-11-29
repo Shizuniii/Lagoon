@@ -69,6 +69,7 @@ Tipp auf ein Feld, um die Frage zu schreiben:
 - weitere Antworten, die auch zählen (z. B. „UdSSR“ neben „Sowjetunion“),
 - wer antwortet (siehe Fragemodi) und auf Wunsch ein **Timer** für diese Frage,
 - **Bild, Video oder Ton** als eigene Datei oder als Link, auch YouTube (siehe unten),
+- **Hinweise** (bis zu 6), jeder mit Text und auf Wunsch eigenem Bild, Video oder Ton (siehe unten),
 - eine Notiz, die nur du siehst, und ein Medium, das mit der Lösung erscheint.
 
 Mit **Nächste Frage** (oder Strg + Enter) springst du gleich zum Feld darunter. Gespeichert wird automatisch, auch beim Schließen.
@@ -111,6 +112,14 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 - **Antwortet eine Person** (Reihum, Solo, Buzzer), zählt der **Fehlerbereich**: nur genau, ± eine Zahl (z. B. ± 100) oder ± Prozent (z. B. ± 10 %). Wer innerhalb liegt, liegt richtig.
 - **Antworten alle** (Modus „Alle“), stellst du ein, wie gewertet wird: **Nächste Schätzung gewinnt** (bei Gleichstand alle gleich nahen), **Weiteste Schätzung verliert** (alle anderen gewinnen) oder **Alle im Fehlerbereich gewinnen**.
 - Mit **Lösung allen zeigen** sehen alle die Zahl und alle Schätzungen, sortiert nach Abstand.
+
+**Hinweise** – für Fragen, bei denen die Punkte mit jedem Hinweis sinken (z. B. „Welche Fähigkeit ist gemeint?“ oder ein Bild, das Stück für Stück größer wird).
+
+- Die Frage selbst ist die erste Stufe und bringt die vollen Punkte. Jeden weiteren Hinweis deckst du im Spiel mit **Hinweis aufdecken** auf; vorher siehst nur du, was als Nächstes kommt.
+- Mit jedem Hinweis sinkt der Wert der Frage für alle sichtbar. Standard sind gleich große Stufen: 400 Punkte mit 3 Hinweisen ergeben 400, 300, 200, 100. Im Editor kannst du stattdessen einen festen **Abzug pro Hinweis** eintragen. Auf einem Board mit doppelten Punkten verdoppelt sich alles.
+- Aufdecken geht, solange jemand antworten kann (Buzzer offen, jemand antwortet oder alle tippen). Bei **Alle** behält jede Person den Wert von dem Moment, in dem sie abgegeben hat. Wer früher antwortet, bekommt also mehr.
+- Abzüge für falsche Antworten richten sich nach dem aktuellen Wert, Joker wie Doppelt wirken auf den gesenkten Wert.
+- Ist die Frage vorbei, kannst du mit **Übrige Hinweise zeigen** den Rest noch zeigen. An den Punkten ändert das nichts.
 
 **Joker** – stellst du in der Lobby ein (0 bis 3 pro Person und Art, am Anfang alle 0). Dort legst du auch fest, **wann** Joker eingesetzt werden – das gilt dann für das ganze Spiel:
 
@@ -281,6 +290,7 @@ Quizze lassen sich als `.json`-Datei austauschen. In `vorlagen/quiz-vorlage.json
 - `mode` ist `turn` (Reihum), `buzzer`, `solo` oder `all`. Ohne `mode` gilt `defaultMode` des Quiz.
 - `type`: `text`, `choice` oder `estimate`. Bei Schätzfragen: `number`, optional `unit`, `tolerance` („10%“ oder eine Zahl) und `scoring` (`closest`, `farthest`, `range`).
 - `time`: Timer in Sekunden. `media` / `solutionMedia`: Link mit optional `start`, `end` und `autoplay`.
+- `hints`: bis zu 6 Hinweise, als Text (`"hints": ["erster", "zweiter"]`) oder mit Medium (`{ "text": "…", "media": { "src": "https://…" } }`). `hintCost`: fester Abzug pro Hinweis, ohne gibt es gleich große Stufen.
 - `multiplier` bei einem Board: `2` für doppelte Punkte.
 - Beim Import prüft die App die Datei und sagt dir, wenn etwas fehlt (z. B. eine Frage ohne Antwort).
 

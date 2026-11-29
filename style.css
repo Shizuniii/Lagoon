@@ -1090,6 +1090,19 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .qform-actions { flex-direction: row; flex-wrap: wrap; }
 .qform-actions .btn { width: auto; flex: 1 1 auto; }
 .sheet .media-edit .btn, .sheet .qform-section .row-wrap .btn, .sheet [data-part] .row-wrap .btn { width: auto; }
+.hint-edit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.hint-edit-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--board); border: 1.5px solid var(--edge); }
+.hint-edit-head { display: flex; align-items: center; gap: 6px; }
+.hint-edit-head .field-label { flex: 1; }
+.hint-edit-item textarea {
+  width: 100%; min-height: 64px; padding: 10px 12px; resize: vertical; line-height: 1.4;
+  background: var(--night); border: 1.5px solid var(--edge); border-radius: 10px; color: var(--chalk);
+}
+.hint-edit-item textarea:focus { border-color: var(--c-yellow); outline: none; }
+.hint-media > summary { cursor: pointer; color: var(--mist); font-weight: 650; font-size: var(--t-meta); padding: 4px 0; }
+.hint-media[open] > summary { margin-bottom: 8px; }
+.hint-cost { align-items: center; }
+.hint-cost [data-ladder] { flex: 1 1 200px; font-weight: 700; color: var(--chalk); }
 
 /* ---------- Medien in der Frage ---------- */
 .qmedia { margin: 0; border-radius: 12px; overflow: hidden; background: var(--night); position: relative; }
@@ -1118,6 +1131,24 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .media-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .media-ctl .btn { min-height: 46px; }
 .solution-box { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------- Hinweise in der Frage ---------- */
+.qmeta .qmeta-val s { opacity: 0.55; margin-right: 4px; }
+.qmeta .ico { width: 15px; height: 15px; vertical-align: -2px; margin-right: 4px; }
+.qhints-box { display: flex; flex-direction: column; gap: 10px; }
+.qhints { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.qhint { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-radius: 12px; background: var(--board-2); border-left: 4px solid var(--c-yellow); }
+.qhint-n { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-small); font-weight: 800; color: var(--c-yellow); text-transform: uppercase; letter-spacing: 0.04em; }
+.qhint-n .ico { width: 16px; height: 16px; }
+.qhint-text { font-size: var(--t-lead); font-weight: 700; line-height: 1.35; }
+.qhint .qmedia.image img { max-height: min(40vh, 380px); }
+.qhint-more { display: flex; align-items: center; gap: 8px; color: var(--mist); font-weight: 650; }
+.qhint-more .ico { width: 18px; height: 18px; flex: none; color: var(--c-yellow); }
+.qhint-next { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; border-radius: 12px; border: 1.5px dashed var(--edge); }
+.qhint-next .qhint-n { color: var(--mist); }
+.qhint-next .btn { align-self: flex-start; }
+.qhint-next .btn .ico { width: 18px; height: 18px; }
+.qhint-rest { align-items: center; }
 
 /* ---------- Schätzfragen ---------- */
 .est-rule { color: var(--mist); font-weight: 600; }

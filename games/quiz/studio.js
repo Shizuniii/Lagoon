@@ -131,6 +131,7 @@ function cellHTML(q, ci, r) {
     q.mode ? `<span class="ebadge">${Q.MODE_LABEL[q.mode]}</span>` : '',
     q.time ? `<span class="ebadge">${ICON.timer}${q.time} s</span>` : '',
     mediaIcon ? `<span class="ebadge" title="${esc(KIND_LABEL[q.media.kind] || '')}">${mediaIcon}</span>` : '',
+    (q.hints || []).length ? `<span class="ebadge" title="${q.hints.length} ${q.hints.length === 1 ? 'Hinweis' : 'Hinweise'}">${ICON.bulb}${q.hints.length}</span>` : '',
   ].join('');
   return `<button class="ecell${text ? ' filled' : ''}${issues.length ? ' warn' : ''}" data-action="quiz:e-question" data-c="${ci}" data-r="${r}"
       aria-label="${esc(`Frage ${r + 1}, ${text ? text.slice(0, 60) : 'leer'}${issues.length ? '. Fehlt: ' + issues.join(', ') : ''}`)}">
@@ -288,9 +289,49 @@ function finalize(D) {
     q.answer = String(q.answer || '').trim();
     q.accept = (Array.isArray(q.accept) ? q.accept : String(q.accept || '').split(',')).map((a) => String(a).trim()).filter(Boolean).slice(0, 10);
   }
+  q.hints = (Array.isArray(q.hints) ? q.hints : [])
+    .map((h) => ({ text: String((h && h.text) || '').trim().slice(0, 300), media: (h && h.media) || null }))
+    .filter((h) => h.text || h.media)
+    .slice(0, LIMITS.hints);
+  q.hintCost = Math.max(0, Math.min(LIMITS.value, Math.round(Number(q.hintCost) || 0)));
   delete q.numberText;
   delete q.image;
   return q;
+}
+
+/** So sinken die Punkte: 400 → 300 → 200 → 100. */
+function hintLadder(D) {
+  const n = (D.hints || []).length;
+  const value = Math.max(0, Math.round(Number(D.value) || 0));
+  const step = Q.hintStep(value, n, { cost: D.hintCost });
+  return Array.from({ length: n + 1 }, (_, k) => Math.max(0, value - k * step)).join(' → ');
+}
+
+function hintsPartHTML(D) {
+  const hints = D.hints || [];
+  const list = hints
+    .map(
+      (h, i) => `<li class="hint-edit-item">
+        <div class="hint-edit-head"><span class="field-label">Hinweis ${i + 1}</span>
+          <button type="button" class="icon-btn small" data-sa="hint-up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Hinweis ${i + 1} nach oben">${ICON.up}</button>
+          <button type="button" class="icon-btn small" data-sa="hint-del" data-i="${i}" aria-label="Hinweis ${i + 1} entfernen">${ICON.trash}</button></div>
+        <textarea name="hint${i}" rows="2" maxlength="300" aria-label="Text von Hinweis ${i + 1}" placeholder="z. B. Sie wirkt auf Champions, Vasallen und Türme.">${esc(h.text || '')}</textarea>
+        <details class="hint-media"${h.media ? ' open' : ''}><summary>Bild, Video oder Ton zum Hinweis</summary><div class="stack-tight" data-part="hint${i}"></div></details>
+      </li>`
+    )
+    .join('');
+  return `<p class="hint">Die Frage selbst ist die erste Stufe und bringt die vollen Punkte. Im Spiel deckst du jeden Hinweis selbst auf, dann sinkt der Wert für alle sichtbar.</p>
+    ${list ? `<ol class="hint-edit">${list}</ol>` : ''}
+    ${hints.length < LIMITS.hints ? `<div class="row-wrap"><button type="button" class="btn ghost" data-sa="hint-add">${ICON.plus} Hinweis</button></div>` : ''}
+    ${
+      hints.length
+        ? `<div class="qform-row hint-cost"><label class="field small"><span>Abzug pro Hinweis</span><input name="hintCost" type="number" inputmode="numeric" min="0" step="10" value="${
+            Number(D.hintCost) > 0 ? Number(D.hintCost) : ''
+          }" placeholder="automatisch"></label>
+          <p class="hint" data-ladder>Punkte im Spiel: ${hintLadder(D)}</p></div>
+          <p class="hint">Leer lassen heißt: gleich große Stufen. Auf einem Board mit doppelten Punkten verdoppelt sich alles.</p>`
+        : ''
+    }`;
 }
 
 function answerPartHTML(D) {
@@ -380,6 +421,7 @@ function openQuestionEditor(api, c, r) {
   if (!cat || !cat.questions[r]) return;
   const D = JSON.parse(JSON.stringify({ ...blankQuestion(100), ...cat.questions[r] }));
   if (!Array.isArray(D.options) || D.options.length < 4) D.options = [...(D.options || []), '', '', '', ''].slice(0, Math.max(4, (D.options || []).length));
+  if (!Array.isArray(D.hints)) D.hints = [];
   let discard = false;
   let goNext = false;
   const modeLabel = (m) => (m ? Q.MODE_LABEL[m] : `Standard (${Q.MODE_LABEL[quiz.defaultMode] || 'Reihum'})`);
@@ -402,6 +444,8 @@ function openQuestionEditor(api, c, r) {
       <label class="field"><span>Frage</span><textarea name="question" rows="3" maxlength="600" data-autofocus>${esc(D.question)}</textarea></label>
       <div class="stack" data-part="answer"></div>
       <section class="qform-section"><h3 class="qform-sub">Bild, Video oder Ton zur Frage</h3><div class="stack-tight" data-part="media"></div></section>
+      <details class="qform-section"${(D.hints || []).length ? ' open' : ''}><summary class="qform-sub">Hinweise – mit jedem sinken die Punkte</summary>
+        <div class="stack" data-part="hints"></div></details>
       <details class="qform-section"${D.note || D.solutionMedia ? ' open' : ''}><summary class="qform-sub">Notiz und Medium zur Lösung</summary>
         <div class="stack">
           <label class="field"><span>Notiz – siehst nur du</span><input name="note" maxlength="300" value="${esc(D.note || '')}" placeholder="z. B. Quelle oder Hintergrund"></label>
@@ -453,8 +497,23 @@ function openQuestionEditor(api, c, r) {
         box.querySelector('input').focus();
       }
       if (action === 'media-del') {
-        D[btn.dataset.part === 'media' ? 'media' : 'solutionMedia'] = null;
+        setMediaOf(btn.dataset.part, null);
         renderMedia(btn.dataset.part);
+      }
+      if (action === 'hint-add' && D.hints.length < LIMITS.hints) {
+        D.hints.push({ text: '', media: null });
+        renderHints();
+        const inp = sh.el.querySelector(`[name="hint${D.hints.length - 1}"]`);
+        if (inp) inp.focus();
+      }
+      if (action === 'hint-del') {
+        D.hints.splice(Number(btn.dataset.i), 1);
+        renderHints();
+      }
+      if (action === 'hint-up') {
+        const i = Number(btn.dataset.i);
+        if (i > 0) [D.hints[i - 1], D.hints[i]] = [D.hints[i], D.hints[i - 1]];
+        renderHints();
       }
       if (action === 'done') sh.close();
       if (action === 'next') {
@@ -466,7 +525,7 @@ function openQuestionEditor(api, c, r) {
         sh.close();
       }
       if (action === 'clear') {
-        confirmDialog({ title: 'Frage leeren?', text: 'Text, Antworten und Medien dieser Frage werden gelöscht. Die Punkte bleiben.', ok: 'Leeren', danger: true }).then((ok) => {
+        confirmDialog({ title: 'Frage leeren?', text: 'Text, Antworten, Hinweise und Medien dieser Frage werden gelöscht. Die Punkte bleiben.', ok: 'Leeren', danger: true }).then((ok) => {
           if (!ok) return;
           const qz = editorQuiz();
           qz.boards[E.board].categories[c].questions[r] = blankQuestion(D.value);
@@ -481,6 +540,11 @@ function openQuestionEditor(api, c, r) {
     },
     onInput(t) {
       if (t.name === 'mode') updateModeHelp();
+      if (t.name === 'value' || t.name === 'hintCost') {
+        collect();
+        const lad = sheet.el.querySelector('[data-ladder]');
+        if (lad) lad.textContent = `Punkte im Spiel: ${hintLadder(D)}`;
+      }
     },
     onClose() {
       if (!discard) {
@@ -532,8 +596,10 @@ function openQuestionEditor(api, c, r) {
       if (f.answer) D.answer = f.answer.value;
       if (f.accept) D.accept = f.accept.value;
     }
-    ['media', 'solmedia'].forEach((part) => {
-      const m = part === 'media' ? D.media : D.solutionMedia;
+    D.hints = D.hints.map((h, i) => ({ ...h, text: f[`hint${i}`] ? f[`hint${i}`].value : h.text }));
+    if (f.hintCost) D.hintCost = Number(f.hintCost.value) > 0 ? Math.round(Number(f.hintCost.value)) : 0;
+    ['media', 'solmedia', ...D.hints.map((_, i) => `hint${i}`)].forEach((part) => {
+      const m = mediaOf(part);
       if (!m) return;
       const s = form.querySelector(`[data-mt="start"][data-part="${part}"]`);
       const e = form.querySelector(`[data-mt="end"][data-part="${part}"]`);
@@ -561,8 +627,31 @@ function openQuestionEditor(api, c, r) {
     setHTML(sheet.el.querySelector('[data-part="answer"]'), answerPartHTML(D));
   }
 
+  /** Medium eines Bereichs: 'media' (Frage), 'solmedia' (Lösung) oder 'hint0', 'hint1' … */
+  function mediaOf(part) {
+    if (part === 'media') return D.media;
+    if (part === 'solmedia') return D.solutionMedia;
+    const m = /^hint(\d+)$/.exec(part || '');
+    return m && D.hints[Number(m[1])] ? D.hints[Number(m[1])].media || null : null;
+  }
+
+  function setMediaOf(part, v) {
+    if (part === 'media') D.media = v;
+    else if (part === 'solmedia') D.solutionMedia = v;
+    else {
+      const m = /^hint(\d+)$/.exec(part || '');
+      if (m && D.hints[Number(m[1])]) D.hints[Number(m[1])] = { ...D.hints[Number(m[1])], media: v };
+    }
+  }
+
+  function renderHints() {
+    const box = sheet.el.querySelector('[data-part="hints"]');
+    box.innerHTML = hintsPartHTML(D);
+    D.hints.forEach((h, i) => renderMedia(`hint${i}`));
+  }
+
   async function renderMedia(part) {
-    const m = part === 'media' ? D.media : D.solutionMedia;
+    const m = mediaOf(part);
     const box = sheet.el.querySelector(`[data-part="${part}"]`);
     box.innerHTML = mediaPartHTML(m, part);
     if (m) {
@@ -582,8 +671,7 @@ function openQuestionEditor(api, c, r) {
       const m = normalizeMedia({ src: url, kind: kind || 'image', start: kind === 'youtube' ? youtubeStart(url) : 0 });
       if (!m) return toast('Mit diesem Link kann die Quizwand nichts anfangen.');
       collect();
-      if (t.dataset.link === 'media') D.media = m;
-      else D.solutionMedia = m;
+      setMediaOf(t.dataset.link, m);
       renderMedia(t.dataset.link);
       if (!kind) toast('Stell unten ein, ob der Link ein Bild, Video oder Ton ist.');
     }
@@ -603,8 +691,7 @@ function openQuestionEditor(api, c, r) {
       const rec = await putFile({ blob: prepared.blob, name: prepared.name, mime: prepared.mime });
       collect();
       const m = { kind: prepared.kind, src: '', file: rec.id, name: rec.name, size: rec.size, start: 0, end: 0, autoplay: true };
-      if (part === 'media') D.media = m;
-      else D.solutionMedia = m;
+      setMediaOf(part, m);
     } catch (err) {
       toast(err.message || 'Die Datei konnte nicht gespeichert werden.');
     }
@@ -626,6 +713,7 @@ function openQuestionEditor(api, c, r) {
   renderAnswer();
   renderMedia('media');
   renderMedia('solmedia');
+  renderHints();
 }
 
 // ---------- Aktionen ----------

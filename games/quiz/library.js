@@ -11,7 +11,7 @@ const KEY = 'quizzes';
 const MODES = ['', 'turn', 'buzzer', 'solo', 'all'];
 export const TYPES = ['text', 'choice', 'estimate'];
 export const SCORINGS = ['closest', 'farthest', 'range'];
-export const LIMITS = { boards: 10, cats: 8, rows: 10, options: 6, time: 600, value: 100000 };
+export const LIMITS = { boards: 10, cats: 8, rows: 10, options: 6, time: 600, value: 100000, hints: 6 };
 export const DEFAULT_SIZE = { cats: 5, rows: 4 };
 
 const str = (v, max = 500) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max);
@@ -42,6 +42,8 @@ export function blankQuestion(value) {
     time: 0,
     media: null,
     solutionMedia: null,
+    hints: [],
+    hintCost: 0,
     note: '',
   };
 }
@@ -103,6 +105,24 @@ export function normalizeMedia(raw, errors = [], where = '') {
   return m;
 }
 
+/**
+ * Hinweise in feste Form bringen: [{ text, media }]. Aus Dateien gehen auch einfache Texte
+ * („hints": ["erster", "zweiter"]). Leere Hinweise fallen weg.
+ */
+export function normalizeHints(raw, errors = [], where = '') {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((h) => {
+      if (h == null) return null;
+      if (typeof h !== 'object') h = { text: h };
+      const text = str(h.text ?? h.hinweis ?? h.hint, 300);
+      const media = normalizeMedia(h.media ?? h.medien ?? h.image ?? h.bild ?? null, errors, where);
+      return text || media ? { text, media } : null;
+    })
+    .filter(Boolean)
+    .slice(0, LIMITS.hints);
+}
+
 /** Bringt eine Frage in die feste Form – auch wenn sie aus einer fremden Datei kommt. */
 function normalizeQuestion(raw, fallbackValue, errors, where) {
   const q = blankQuestion(fallbackValue);
@@ -115,6 +135,8 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
   const legacyImage = raw.image ?? raw.bild;
   q.media = normalizeMedia(raw.media ?? raw.medien ?? (legacyImage ? { kind: 'image', src: legacyImage } : null), errors, where);
   q.solutionMedia = normalizeMedia(raw.solutionMedia ?? raw.loesungMedien ?? raw.lösungMedien, errors, where);
+  q.hints = normalizeHints(raw.hints ?? raw.hinweise, errors, where);
+  q.hintCost = Math.max(0, Math.min(LIMITS.value, int(raw.hintCost ?? raw.hinweisKosten ?? raw.hinweisAbzug, 0)));
   const options = Array.isArray(raw.options ?? raw.optionen) ? (raw.options ?? raw.optionen).map((o) => str(o, 200)) : null;
   const numberRaw = raw.number ?? raw.zahl;
   const type = TYPES.includes(raw.type)
@@ -230,6 +252,7 @@ export function quizFileIds(quiz) {
   eachQuestion(quiz, (q) => {
     if (q.media && q.media.file) ids.add(q.media.file);
     if (q.solutionMedia && q.solutionMedia.file) ids.add(q.solutionMedia.file);
+    (Array.isArray(q.hints) ? q.hints : []).forEach((h) => h && h.media && h.media.file && ids.add(h.media.file));
   });
   return [...ids];
 }
@@ -271,6 +294,8 @@ function remapFiles(raw, map) {
         if (!q || typeof q !== 'object') return;
         if (q.media) q.media = fix(q.media);
         if (q.solutionMedia) q.solutionMedia = fix(q.solutionMedia);
+        const hints = q.hints ?? q.hinweise;
+        if (Array.isArray(hints)) hints.forEach((h) => h && typeof h === 'object' && h.media && (h.media = fix(h.media)));
       })
     )
   );
@@ -378,6 +403,14 @@ export const SAMPLE = {
           questions: [
             { value: 100, question: 'Welche Farbe entsteht, wenn man Blau und Gelb mischt?', answer: 'Grün' },
             { value: 200, question: 'In welchem Land wurde Tetris ursprünglich entwickelt?', answer: 'Sowjetunion', accept: ['UdSSR', 'Russland'], note: 'Alexei Paschitnow, 1984 in Moskau' },
+            {
+              value: 300,
+              question: 'Welches Land ist gesucht? Es hat mehr Seen als jedes andere Land der Welt.',
+              answer: 'Kanada',
+              accept: ['Canada'],
+              hints: ['Flächenmäßig ist es das zweitgrößte Land der Erde.', 'Auf seiner Flagge ist ein Ahornblatt.'],
+              note: 'Mit Hinweisen: Jeder aufgedeckte Hinweis senkt den Wert, hier 600 → 400 → 200.',
+            },
           ],
         },
         {
@@ -385,6 +418,7 @@ export const SAMPLE = {
           questions: [
             { value: 100, question: 'Wie viele Minuten hat eine Stunde?', answer: '60', mode: 'buzzer' },
             { value: 200, question: 'Was ist 7 mal 8?', answer: '56', mode: 'buzzer' },
+            { value: 300, question: 'Wie viele Beine hat eine Spinne?', answer: '8', accept: ['acht'], mode: 'buzzer' },
           ],
         },
       ],
