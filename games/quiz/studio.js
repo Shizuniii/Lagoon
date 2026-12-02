@@ -444,12 +444,12 @@ function openQuestionEditor(api, c, r) {
       ).join('')}</div>
       <label class="field"><span>Frage</span><textarea name="question" rows="3" maxlength="600" data-autofocus>${esc(D.question)}</textarea></label>
       <div class="stack" data-part="answer"></div>
+      <label class="field"><span>Notiz für dich <span class="muted">– siehst nur du, schon während der Frage</span></span><textarea name="note" rows="2" maxlength="600" placeholder="z. B. Quelle: Lolalytics, alle Ränge, letzte 30 Tage">${esc(D.note || '')}</textarea></label>
       <section class="qform-section"><h3 class="qform-sub">Bild, Video oder Ton zur Frage</h3><div class="stack-tight" data-part="media"></div></section>
       <details class="qform-section"${(D.hints || []).length ? ' open' : ''}><summary class="qform-sub">Hinweise – mit jedem sinken die Punkte</summary>
         <div class="stack" data-part="hints"></div></details>
-      <details class="qform-section"${D.note || D.solutionMedia ? ' open' : ''}><summary class="qform-sub">Notiz und Medium zur Lösung</summary>
+      <details class="qform-section"${D.solutionMedia ? ' open' : ''}><summary class="qform-sub">Bild, Video oder Ton zur Lösung</summary>
         <div class="stack">
-          <label class="field"><span>Notiz – siehst nur du</span><input name="note" maxlength="300" value="${esc(D.note || '')}" placeholder="z. B. Quelle oder Hintergrund"></label>
           <div class="stack-tight"><span class="field-label">Wird zusammen mit „Lösung allen zeigen“ gezeigt</span><div class="stack-tight" data-part="solmedia"></div></div>
         </div></details>
       <div class="sheet-actions qform-actions">

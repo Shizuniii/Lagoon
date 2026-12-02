@@ -129,7 +129,7 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
   if (!raw || typeof raw !== 'object') return q;
   q.value = Math.min(LIMITS.value, Math.max(0, int(raw.value ?? raw.points ?? raw.punkte, fallbackValue)));
   q.question = str(raw.question ?? raw.frage, 600);
-  q.note = str(raw.note ?? raw.notiz, 300);
+  q.note = str(raw.note ?? raw.notiz, 600);
   q.mode = MODES.includes(raw.mode) ? raw.mode : '';
   q.time = Math.max(0, Math.min(LIMITS.time, int(raw.time ?? raw.zeit ?? raw.timer, 0)));
   const legacyImage = raw.image ?? raw.bild;

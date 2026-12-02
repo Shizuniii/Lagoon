@@ -1293,8 +1293,8 @@ function hostSolutionBox(st) {
     const scoring = q && q.mode === 'all' && q.est && q.est.scoring !== 'range' ? q.est.scoring : null;
     extra.push(`<small>${esc(scoring ? (scoring === 'farthest' ? 'Die weiteste Schätzung verliert.' : 'Die nächste Schätzung gewinnt.') : Q.tolText(question.tolerance, question.unit))}</small>`);
   }
-  if (question.note) extra.push(`<small>Notiz: ${esc(question.note)}</small>`);
-  return `<div class="host-solution"><span>Lösung (nur du)</span><strong>${esc(solutionText(question))}</strong>${extra.join('')}</div>`;
+  const note = question.note ? `<p class="host-note"><span>Deine Notiz</span>${esc(question.note)}</p>` : '';
+  return `<div class="host-solution"><span>Lösung (nur du)</span><strong>${esc(solutionText(question))}</strong>${extra.join('')}${note}</div>`;
 }
 
 function mediaControlsHTML(api, st) {
