@@ -1364,3 +1364,5 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .crop-zoom { display: flex; align-items: center; gap: 12px; font-weight: 650; }
 .crop-zoom input { flex: 1; accent-color: var(--c-yellow); }
 .sheet-hint { font-weight: 600; overflow-wrap: anywhere; }
+.tol-preview { font-size: var(--t-meta); color: var(--mist); line-height: 1.4; }
+.tol-preview strong { color: var(--chalk); }

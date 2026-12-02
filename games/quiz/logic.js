@@ -749,6 +749,13 @@ export function parseNumber(input) {
 
 export const fmtNumber = (n) => (Number.isFinite(n) ? Number(n).toLocaleString('de-DE', { maximumFractionDigits: 3 }) : '–');
 
+/** Bereich, der bei einer Schätzfrage noch als richtig zählt: { lo, hi, delta } (null ohne Zahl). */
+export function tolRange(target, tol) {
+  if (!Number.isFinite(target)) return null;
+  const delta = !tol ? 0 : tol.mode === 'pct' ? (Math.abs(target) * tol.value) / 100 : tol.value;
+  return { lo: target - delta, hi: target + delta, delta };
+}
+
 export function tolText(tol, unit = '') {
   if (!tol) return 'Nur die genaue Zahl zählt.';
   return tol.mode === 'pct' ? `Bis ${fmtNumber(tol.value)} % daneben zählt noch.` : `Bis ${fmtNumber(tol.value)}${unit ? ' ' + unit : ''} daneben zählt noch.`;

@@ -369,6 +369,7 @@ function answerPartHTML(D) {
               : ''
           }
         </div>
+        <p class="tol-preview" data-tol-preview aria-live="polite"></p>
       </div>
       <label class="field"><span>Wenn alle gleichzeitig schätzen (Modus „Alle“)</span>
         <select name="scoring">${Object.entries(Q.EST_SCORING)
@@ -625,6 +626,34 @@ function openQuestionEditor(api, c, r) {
 
   function renderAnswer() {
     setHTML(sheet.el.querySelector('[data-part="answer"]'), answerPartHTML(D));
+    updateTolPreview();
+  }
+
+  /** Zeigt unter dem Fehlerbereich, welche Zahlen genau noch als richtig zählen. */
+  function updateTolPreview() {
+    const out = sheet.el.querySelector('[data-tol-preview]');
+    if (!out) return;
+    const f = form.elements;
+    const target = f.number ? Q.parseNumber(f.number.value) : NaN;
+    const unit = f.unit ? f.unit.value.trim() : '';
+    const u = (n) => `${Q.fmtNumber(n)}${unit ? (unit === '%' ? ' %' : ' ' + unit) : ''}`;
+    const mode = D.tolerance ? D.tolerance.mode : 'none';
+    const tv = f.tolValue ? Q.parseNumber(f.tolValue.value) : NaN;
+    if (!Number.isFinite(target)) {
+      out.textContent = 'Trag oben die richtige Zahl ein, dann siehst du hier, was noch als richtig zählt.';
+      return;
+    }
+    if (mode === 'none') {
+      out.textContent = `Richtig ist nur genau ${u(target)}.`;
+      return;
+    }
+    if (!(tv > 0)) {
+      out.textContent = 'Gib beim Fehlerbereich eine Zahl größer als 0 ein.';
+      return;
+    }
+    const r = Q.tolRange(target, { mode, value: tv });
+    const how = mode === 'pct' ? `${Q.fmtNumber(tv)} % von ${Q.fmtNumber(target)} = ± ${Q.fmtNumber(r.delta)}. ` : '';
+    out.innerHTML = `${esc(how)}Als richtig zählt alles von <strong>${esc(u(r.lo))}</strong> bis <strong>${esc(u(r.hi))}</strong>.`;
   }
 
   /** Medium eines Bereichs: 'media' (Frage), 'solmedia' (Lösung) oder 'hint0', 'hint1' … */
@@ -696,6 +725,10 @@ function openQuestionEditor(api, c, r) {
       toast(err.message || 'Die Datei konnte nicht gespeichert werden.');
     }
     renderMedia(part);
+  });
+
+  form.addEventListener('input', (e) => {
+    if (['number', 'unit', 'tolValue'].includes(e.target.name)) updateTolPreview();
   });
 
   form.addEventListener('keydown', (e) => {
