@@ -187,7 +187,7 @@ Was beim Spicken oder bei 50:50 zu sehen ist, bekommt nur die Person selbst – 
 
 **Bilder, Videos und Töne**
 
-- **Eigene Dateien** wählst du im Editor mit **Datei wählen**. Bilder werden automatisch verkleinert. Ein Video darf höchstens 20 MB groß sein, ein Ton 8 MB. Für längere Videos nimm lieber einen YouTube-Link.
+- **Eigene Dateien** wählst du im Editor mit **Datei wählen**. Bilder werden automatisch verkleinert. Ein Video darf höchstens 40 MB groß sein, ein Ton 8 MB. Für längere Videos nimm lieber einen YouTube-Link.
 - **Links:** YouTube oder eine direkte Adresse zu einem Bild, Video oder Ton (muss mit https:// anfangen). Bei Videos und Tönen legst du Start und Ende fest, z. B. 1:20 bis 1:35. Bei YouTube-Links mit Zeitangabe (…&t=42) wird der Start übernommen.
 - **Im Spiel** erscheint das Medium bei allen mit der Frage. Video und Ton starten von selbst, sobald alle Geräte bereit sind (spätestens nach 8 Sekunden). Bei Buzzer-Fragen mit Video oder Ton geht der Buzzer erst auf, wenn die Wiedergabe läuft.
 - **Nur du steuerst** – bei der Frage und bei der Lösung. Die anderen haben keine Bedienknöpfe; bei ihnen läuft es immer gleichzeitig mit dir. Du hast **Abspielen / Pause / Weiter**, **−5 s** und **+5 s**, **Von vorn** und eine **Zeitleiste**, mit der du an jede Stelle springst (so oft du willst). Gesprungen wird innerhalb des Ausschnitts, den du im Editor mit Start und Ende festgelegt hast. Das Medium zur Lösung erscheint mit „Lösung allen zeigen“ und läuft erst, wenn du auf Abspielen tippst. Bei YouTube-Videos erscheint die Zeitleiste, sobald YouTube die Länge meldet (oder wenn du ein Ende festgelegt hast). Medien in Hinweisen kann dagegen jede Person selbst abspielen.

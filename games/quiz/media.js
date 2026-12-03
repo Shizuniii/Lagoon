@@ -9,7 +9,7 @@ import { esc, ICON, makeId, store } from '../../core/ui.js';
 import { mediaPos } from './logic.js';
 
 const MB = 1024 * 1024;
-export const LIMITS = { image: 25 * MB, gif: 5 * MB, audio: 8 * MB, video: 20 * MB };
+export const LIMITS = { image: 25 * MB, gif: 5 * MB, audio: 8 * MB, video: 40 * MB };
 export const KIND_LABEL = { image: 'Bild', video: 'Video', audio: 'Ton', youtube: 'YouTube' };
 
 // ---------- Zeit und Größe ----------
