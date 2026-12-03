@@ -75,6 +75,8 @@ const P = {
   duelSent: null, // Duell: Kennung der gesendeten Herausforderung
   duelChoice: null, // Duell-Frage: gewählte Antwort
   duelAnswered: {}, // Duell-Frage: schon abgegeben (Kennung)
+  selfTest: false, // Ton- und Videotest nur bei mir
+  mtestSent: {}, // Rückmeldung zum Test: { see, hear }
 };
 
 /** Kennung der Joker-Runde (dasselbe Feld kann nach dem Zurücklegen noch einmal gewählt werden). */
@@ -1418,6 +1420,7 @@ screens['quiz:hostLobby'] = {
         <ol class="host-players" data-slot="players"></ol></section>
       <section class="section panel"><h2 class="section-title">Regeln</h2><div class="stack" data-slot="rules"></div>
         <p class="hint">Alle Zusatzregeln sind aus, bis du sie einschaltest. Du kannst sie auch mitten im Spiel ändern.</p></section>
+      <section class="section panel"><h2 class="section-title">Ton- und Videotest</h2><div data-slot="mtest-media"></div><div class="stack" data-slot="mtest"></div></section>
       <section class="section panel"><h2 class="section-title">Teams</h2><div class="stack" data-slot="teams"></div></section>
       <section class="section panel"><h2 class="section-title">Joker</h2><div data-slot="jokers"></div>
         <p class="hint">Die Zahl ist, wie viele jede Person bekommt – am Anfang alle 0. Im Spiel kannst du einzelnen Leuten Joker geben, nehmen, für sie einsetzen oder zurückgeben (auf die Person tippen).</p></section>
@@ -1435,6 +1438,9 @@ screens['quiz:hostLobby'] = {
     setHTML(slot(el, 'rules'), rulesHTML(st));
     setHTML(slot(el, 'jokers'), jokerSetHTML(st));
     setHTML(slot(el, 'teams'), teamsPanelHTML(api, room, st));
+    setHTML(slot(el, 'mtest-media'), mediaTestMediaHTML(st));
+    setHTML(slot(el, 'mtest'), mediaTestHostHTML(api, room, st));
+    syncTestMedia(api, st);
     setHTML(slot(el, 'media'), mediaProgressHTML());
     slot(el, 'start').disabled = !n || !H.quiz;
   },
@@ -1731,6 +1737,7 @@ screens['quiz:hostGame'] = {
             <p class="hint">Tippe auf eine Person, um Punkte oder Joker zu ändern, sie dranzunehmen oder die Reihenfolge zu ändern.</p>
             <div class="row-wrap" data-slot="undo"></div></section>
           <details class="panel" data-slot="teams-wrap"><summary class="section-title">Teams</summary><div class="stack" data-slot="teams"></div></details>
+          <details class="panel" data-slot="mtest-wrap"><summary class="section-title">Ton- und Videotest</summary><div data-slot="mtest-media"></div><div class="stack" data-slot="mtest"></div></details>
           <details class="panel" data-slot="rules-wrap"><summary class="section-title">Regeln</summary><div class="stack" data-slot="rules"></div></details>
           <section class="panel row-wrap">
             <button class="btn ghost" data-action="quiz:end">Spiel beenden</button>
@@ -1779,6 +1786,9 @@ screens['quiz:hostGame'] = {
     setHTML(slot(el, 'undo'), last ? `<button class="btn ghost" data-action="quiz:undo">Rückgängig: ${esc(historyLabel(api, room, last))}</button>` : '');
     setHTML(slot(el, 'rules'), rulesHTML(st));
     setHTML(slot(el, 'teams'), teamsPanelHTML(api, room, st));
+    setHTML(slot(el, 'mtest-media'), inQ ? '' : mediaTestMediaHTML(st));
+    setHTML(slot(el, 'mtest'), inQ ? '<p class="muted small">Während einer Frage geht kein Test.</p>' : mediaTestHostHTML(api, room, st));
+    syncTestMedia(api, st);
     // Teams-Bereich bei Team-Fragen von selbst aufklappen (einmal pro Frage)
     const tw = slot(el, 'teams-wrap');
     const tkey = inQ && st.q.team ? st.q.key : null;
@@ -1801,6 +1811,7 @@ screens['quiz:lobby'] = {
       <section class="section"><h2 class="section-title" data-slot="count"></h2><ul class="people" data-slot="players"></ul></section>
       <section class="section panel"><h2 class="section-title">Regeln in diesem Spiel</h2><ul class="rule-list" data-slot="rules"></ul></section>
       <div class="notice"><p data-slot="ping"></p></div>
+      <section class="section panel"><h2 class="section-title">Ton- und Videotest</h2><div data-slot="mtest-media"></div><div class="stack" data-slot="mtest"></div></section>
       <p class="lead">Warte, bis das Spiel startet.</p>
       <div class="row-wrap"><button class="btn ghost" data-action="quiz:leave">Raum verlassen</button></div></main>`;
   },
@@ -1822,6 +1833,9 @@ screens['quiz:lobby'] = {
     setHTML(slot(el, 'rules'), [...activeRules(st), ...(jk ? [jk] : []), ...jkWhen].map((t) => `<li>${esc(t)}</li>`).join(''));
     const rtt = api.rttOf(api.uid);
     slot(el, 'ping').textContent = `Dein Ping: ${rtt != null ? rtt + ' ms' : 'wird gemessen …'}. Beim Buzzer zählt nur deine Reaktionszeit – langsames Internet wird ausgeglichen.`;
+    setHTML(slot(el, 'mtest-media'), mediaTestMediaHTML(st));
+    setHTML(slot(el, 'mtest'), mediaTestPlayerHTML(api, room, st));
+    syncTestMedia(api, st);
   },
 };
 
@@ -1968,6 +1982,7 @@ screens['quiz:play'] = {
       <div class="play-grid">
         <aside class="play-side"><div data-slot="scores"></div><div data-slot="jokers"></div></aside>
         <section class="play-main">
+          <section class="panel mtest-live" data-slot="mtest-wrap" hidden><h2 class="section-title">Ton- und Videotest</h2><div data-slot="mtest-media"></div><div class="stack" data-slot="mtest"></div></section>
           <div data-slot="board"></div>
           <section class="qcard" data-slot="qcard" hidden><div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="qhints"></div><div data-slot="qopts"></div></section>
           <div data-slot="interaction"></div></section>
@@ -1996,6 +2011,11 @@ screens['quiz:play'] = {
         ${boardHTML(api, room, st, { mode: myTurn ? 'pick' : 'view' })}</div>`;
     }
     setHTML(slot(el, 'board'), board);
+    const testing = !inQ && !!st.mtest;
+    slot(el, 'mtest-wrap').hidden = !testing;
+    setHTML(slot(el, 'mtest-media'), testing ? mediaTestMediaHTML(st) : '');
+    setHTML(slot(el, 'mtest'), testing ? mediaTestPlayerHTML(api, room, st) : '');
+    if (testing) syncTestMedia(api, st);
     slot(el, 'qcard').hidden = !inQ;
     setHTML(slot(el, 'qhead'), inQ ? qheadHTML(st) : '');
     setHTML(slot(el, 'qmedia'), inQ ? qmediaHTML(st) : '');
@@ -2067,6 +2087,76 @@ screens['quiz:end'] = {
     );
   },
 };
+
+// ---------- Ton- und Videotest ----------
+
+/** Kurzes Testvideo mit Piepton – liegt bei der App, verrät nichts aus dem Quiz. */
+const TEST_MEDIA = { kind: 'video', src: new URL('./medientest.mp4', import.meta.url).href, start: 0, end: 0, autoplay: true };
+
+/** Testvideo abgleichen (läuft bei allen gleichzeitig, gesteuert vom Host). */
+function syncTestMedia(api, st) {
+  const t = st && st.mtest;
+  if (!t || st.phase === 'question') return;
+  syncMedia(document.getElementById('app'), TEST_MEDIA, `mtest-${t.id}`, t.play, { api, roomId: api.roomId, now: () => api.b.now() });
+}
+
+/** Das Medium des Tests: gemeinsam (Host-Test) oder nur bei mir (mit eigenen Knöpfen). */
+function mediaTestMediaHTML(st) {
+  const t = st.mtest;
+  if (t && st.phase !== 'question') return mediaHTML(TEST_MEDIA, { key: `mtest-${t.id}`, label: 'zum Test' });
+  if (P.selfTest) return mediaHTML(TEST_MEDIA, { key: 'mtest-self', native: true, label: 'zum Test' });
+  return '';
+}
+
+/** Host: Test starten, Rückmeldungen sehen. */
+function mediaTestHostHTML(api, room, st) {
+  const t = st.mtest;
+  if (!t) {
+    return `<p class="muted small">Spielt bei allen ein kurzes Testvideo mit Piepton – nichts aus deinem Quiz. Alle melden zurück, ob sie Bild und Ton haben. So merkt ihr Probleme vor dem Spiel und nicht mitten in einer Frage.</p>
+      <div class="row-wrap"><button class="btn secondary" data-action="quiz:mtest" data-op="start">${ICON.play} Test für alle starten</button></div>`;
+  }
+  const key = Q.mediaTestKey(st);
+  const mark = (v, label) =>
+    v === true ? `<span class="mt-mark ok">${ICON.check}${label}</span>` : v === false ? `<span class="mt-mark no">${ICON.cross}${label}</span>` : `<span class="mt-mark">${label} ?</span>`;
+  const rows = Q.list(st.order)
+    .map((u) => {
+      const r = H.inputs[u] && H.inputs[u].ready;
+      const a = r && r.key === key ? r : {};
+      return `<li><span class="swatch ${colorOf(api, room, u)}"></span><strong>${esc(pname(api, room, u))}</strong>${api.isOnline(u) ? '' : '<span class="muted small">offline</span>'}
+        <span class="mt-marks">${mark(a.see, 'Bild')}${mark(a.hear, 'Ton')}</span></li>`;
+    })
+    .join('');
+  const n = Q.list(st.order).length;
+  const okAll = n && Q.list(st.order).every((u) => {
+    const r = H.inputs[u] && H.inputs[u].ready;
+    return r && r.key === key && r.see === true && r.hear === true;
+  });
+  return `${okAll ? '<p class="mt-all">Alle sehen und hören den Test.</p>' : ''}<ul class="mt-list">${rows || '<li class="muted">Noch niemand da.</li>'}</ul>
+    <div class="row-wrap"><button class="btn secondary" data-action="quiz:mtest" data-op="again">${ICON.restart} Nochmal für alle</button>
+      <button class="btn ghost" data-action="quiz:mtest" data-op="stop">Test beenden</button></div>
+    <p class="hint">Wer kein Bild oder keinen Ton hat, sieht auf dem eigenen Gerät, was zu prüfen ist. Der Test endet von selbst, sobald eine Frage aufgeht.</p>`;
+}
+
+/** Spielende: Rückmeldung zum Test, Tipps bei Problemen, Selbsttest. */
+function mediaTestPlayerHTML(api, room, st) {
+  const t = st.mtest;
+  const self = `<button class="btn ghost" data-action="quiz:mtest-self">${P.selfTest ? 'Selbsttest schließen' : `${ICON.play} Nur bei mir testen`}</button>`;
+  if (!t || st.phase === 'question') {
+    return `<p class="muted small">Prüf vor dem Spiel, ob du Videos siehst und Ton hörst: Das Testvideo zeigt bunte Bewegung und piept jede Sekunde.</p><div class="row-wrap">${self}</div>`;
+  }
+  const key = Q.mediaTestKey(st);
+  const mine = (P.mtestSent && P.mtestSent.key === key && P.mtestSent) || {};
+  const q = (what, label) => `<div class="mt-q"><span>${label}</span>
+    <button class="chip toggle-chip" data-action="quiz:mtest-answer" data-what="${what}" data-v="1" aria-pressed="${mine[what] === true}">${ICON.check} Ja</button>
+    <button class="chip toggle-chip" data-action="quiz:mtest-answer" data-what="${what}" data-v="0" aria-pressed="${mine[what] === false}">${ICON.cross} Nein</button></div>`;
+  const tips = [];
+  if (mine.see === false) tips.push('Kein Bild: Lade die App neu (Menü → neu laden). Hilft das nicht, nimm einen aktuellen Browser (Chrome oder Safari).');
+  if (mine.hear === false) tips.push('Kein Ton: Ist das Gerät stumm geschaltet (iPhone: Schalter an der Seite) oder die Lautstärke ganz unten? Sind Kopfhörer verbunden? Steht „Zum Abspielen tippen“ auf dem Video, tipp darauf.');
+  return `<p class="stage-title">${esc(hostName(api, room))} testet Bild und Ton</p>
+    ${q('see', 'Siehst du das bunte Testbild?')}${q('hear', 'Hörst du den Piepton?')}
+    ${tips.length ? `<div class="notice warn">${tips.map((x) => `<p>${esc(x)}</p>`).join('')}<p>Danach kannst du es mit „Nur bei mir testen“ nochmal probieren.</p></div>` : ''}
+    <div class="row-wrap">${self}</div>`;
+}
 
 // ---------- Duelle ----------
 
@@ -2940,6 +3030,26 @@ const QUIZ = {
     'quiz:hint': (api) => revealHints(api),
     'quiz:hints-rest': (api) => revealHints(api, { rest: true }),
     'quiz:timer': (api, btn) => mutate(api, (s) => Q.changeDeadline(s, { now: api.b.now(), op: btn.dataset.op, seconds: Number(btn.dataset.s) || 10 })),
+    // Ton- und Videotest
+    'quiz:mtest': (api, btn) => {
+      const now = api.b.now();
+      const op = btn.dataset.op;
+      mutate(api, (s) => (op === 'start' ? Q.startMediaTest(s, { now }) : op === 'again' ? Q.replayMediaTest(s, { now }) : Q.stopMediaTest(s)));
+    },
+    'quiz:mtest-self': (api) => {
+      P.selfTest = !P.selfTest;
+      api.renderNow();
+    },
+    'quiz:mtest-answer': (api, btn) => {
+      const room = roomOf(api);
+      const key = room && Q.mediaTestKey(room.st);
+      if (!key) return;
+      const prev = P.mtestSent && P.mtestSent.key === key ? P.mtestSent : { key };
+      const next = { ...prev, [btn.dataset.what === 'hear' ? 'hear' : 'see']: btn.dataset.v === '1' };
+      P.mtestSent = next;
+      api.b.sendInput(api.roomId, 'ready', next).catch(() => toast('Die Rückmeldung konnte nicht gesendet werden.'));
+      api.renderNow();
+    },
     // Teams
     'quiz:team-roll': async (api) => {
       const t = Q.teamsOf(cur(api));

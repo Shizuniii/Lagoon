@@ -2,7 +2,7 @@
 // Strategie: immer zuerst frisch aus dem Netz (damit Updates sofort ankommen),
 // nur wenn das nicht geht, die gespeicherte Version.
 
-const CACHE = 'spieleabend-2.6.2';
+const CACHE = 'spieleabend-2.6.3';
 const ASSETS = [
   './',
   './index.html',
@@ -57,6 +57,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Firebase & Co. nicht anfassen
+  // Video und Ton lädt der Browser selbst (in Stücken) – sonst spielt Safari sie nicht ab.
+  if (req.headers.has('range') || /\.(mp4|webm|mp3|m4a|wav|ogg)$/i.test(url.pathname)) return;
 
   event.respondWith(
     (async () => {

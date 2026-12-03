@@ -459,7 +459,7 @@ const EMPTY_Q = {
 export function pickTile(st, { b, c, r, question, now, defaultMode = 'turn', jokerMs = JOKER_MS }) {
   if (!canPick(st, b, c, r)) return st;
   const q = { ...EMPTY_Q, ...questionMeta(st, { b, c, r, question, defaultMode }), stage: 'joker', pickedAt: now, jokerUntil: now + jokerMs, jpass: {}, revealedAt: null };
-  let s = bump({ ...st, phase: 'question', q });
+  let s = bump({ ...st, phase: 'question', q, mtest: null }); // ein laufender Ton-/Videotest endet mit der Frage
   // Hat der Host auf dem Board schon einen Joker gesetzt, gilt er für diese Frage – dann geht keiner mehr.
   if (s.jarm) s = applyArmed(s, now);
   return s;
@@ -532,7 +532,7 @@ function startQuestion(st, base, { question, now, window, media }) {
     play: null,
     revealedAt: now,
   };
-  let s = bump({ ...st, phase: 'question', q });
+  let s = bump({ ...st, phase: 'question', q, mtest: null });
   // Board als Teamspiel: Teams werden fest (Punkte zählen fürs Team), bis der Host sie auflöst.
   if (question.fixTeams && !teamsOf(s).fixed) s = setFixedTeams(s, true);
   if (q.team || question.fixTeams) s = ensureTeams(s);
@@ -2045,3 +2045,26 @@ function refundKings(st) {
   paid.forEach((k) => (scores[k.uid] = (scores[k.uid] || 0) - k.bonus));
   return { ...st, scores, kingPaid: null };
 }
+
+
+// ---------- Ton- und Videotest ----------
+
+/** Host startet für alle ein kurzes Testvideo mit Ton (nichts aus dem Quiz) – in der Lobby oder am Board. */
+export function startMediaTest(st, { now }) {
+  if (st.phase !== 'lobby' && st.phase !== 'board') return st;
+  const id = ((st.mtest && st.mtest.id) || 0) + 1;
+  return bump({ ...st, mtest: { id, play: { state: 'play', pos: 0, at: now } } });
+}
+
+/** Für alle noch einmal von vorn – die Rückmeldungen bleiben. */
+export function replayMediaTest(st, { now }) {
+  if (!st.mtest) return st;
+  return bump({ ...st, mtest: { ...st.mtest, play: { state: 'play', pos: 0, at: now } } });
+}
+
+export function stopMediaTest(st) {
+  return st.mtest ? bump({ ...st, mtest: null }) : st;
+}
+
+/** Kennung der Rückmeldung zum laufenden Test (kommt über den Kanal „ready“). */
+export const mediaTestKey = (st) => (st && st.mtest ? `mt${st.mtest.id}` : null);
