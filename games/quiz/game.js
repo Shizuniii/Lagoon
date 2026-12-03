@@ -910,7 +910,7 @@ function qheadHTML(st, { question = null } = {}) {
     const extra = `${q.team ? `<span class="qmeta-mode team">${ICON.team}${esc(Q.TEAM_SHORT[q.team])}</span>` : ''}${q.final ? `<span class="qmeta-mode final">Endspurt ${esc(Q.finalText(st))}</span>` : ''}`;
     const meta = `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${q.value}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span><span class="qmeta-mode">${esc(type)}</span>${media}${hints}${extra}</div>`;
     if (question) {
-      return `${meta}<p class="qtext">${esc(question.question || '')}</p><p class="muted small">Nur du siehst die Frage schon. Die anderen sehen sie, wenn die Joker-Runde vorbei ist.</p>`;
+      return `${meta}${question.question ? `<p class="qtext">${esc(question.question)}</p>` : '<p class="qtext muted">Frage nur mit Bild, Video oder Ton</p>'}<p class="muted small">Nur du siehst die Frage schon. Die anderen sehen sie, wenn die Joker-Runde vorbei ist.</p>`;
     }
     return `${meta}<p class="qtext veiled">Die Frage geht gleich auf.</p>`;
   }
@@ -929,7 +929,7 @@ function qheadHTML(st, { question = null } = {}) {
   const est = estText ? `<p class="est-rule">${esc(estText)}</p>` : '';
   const val = q.full != null && q.value !== q.full ? `<s>${q.full}</s> ${q.value}` : `${q.value}`;
   return `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${val}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span>${type}${time}</div>
-    <p class="qtext">${esc(q.text)}</p>${est}`;
+    ${q.text ? `<p class="qtext">${esc(q.text)}</p>` : ''}${est}`;
 }
 
 /** Antwortmöglichkeiten zum Ansehen (nicht zum Wählen). host: richtige markieren. */

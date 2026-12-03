@@ -102,6 +102,9 @@ export function list(x) {
 // ---------- Aufbau ----------
 
 /** Öffentliche Board-Struktur: nur Kategorien und Werte, keine Fragen oder Antworten. */
+/** Ist hinter dem Feld eine Frage? Text oder ein Medium (Bild, Video, Ton) reicht. */
+export const isFilled = (q) => !!(q && (String(q.question || '').trim() || (q.media && q.media.kind)));
+
 export function publicBoards(quiz) {
   return (quiz.boards || []).map((b) => ({
     title: b.title || '',
@@ -109,7 +112,7 @@ export function publicBoards(quiz) {
     cats: (b.categories || []).map((c) => ({
       name: c.name || '',
       values: (c.questions || []).map((q) => Number(q.value) || 0),
-      filled: (c.questions || []).map((q) => !!(q && String(q.question || '').trim())),
+      filled: (c.questions || []).map((q) => isFilled(q)),
     })),
   }));
 }
@@ -1931,10 +1934,11 @@ export function finishDuel(st, { winner, now }) {
   const loser = duelOther(d, winner);
   let s = withHistory(st, `Duell ${d.stake}`);
   const scores = { ...(s.scores || {}) };
-  // Wer gewinnt, nimmt den Einsatz der anderen Person ab – höchstens so viel, wie sie hat (außer mit Minuspunkten).
+  // Wer gewinnt, nimmt den Einsatz der anderen Person ab – höchstens so viel, wie sie hat.
+  // Duelle gehen nie ins Minus, auch nicht mit der Regel „Minuspunkte erlaubt“.
   const before = scores[loser] || 0;
-  scores[loser] = applyScore(before, -d.stake, st.rules);
-  const lost = before - scores[loser];
+  const lost = Math.max(0, Math.min(d.stake, before));
+  scores[loser] = before - lost;
   scores[winner] = (scores[winner] || 0) + lost;
   return bump({ ...s, scores, duel: { ...d, stage: 'done', winner, loser, lost, endedAt: now, list: d.list ? { ...d.list, deadline: null, paused: null } : null } });
 }

@@ -63,7 +63,7 @@ Im Editor:
 - **Kategorien** benennst du direkt im Kopf der Spalte; über **⋮** verschiebst oder entfernst du sie.
 - Jedes Feld zeigt, was drin ist: Art der Frage, Modus, Timer, Medium. Fehlt noch etwas (z. B. die Antwort), ist es orange markiert.
 
-Tipp auf ein Feld, um die Frage zu schreiben:
+Tipp auf ein Feld, um die Frage zu schreiben. Der Fragetext darf auch leer bleiben, wenn ein Bild, Video oder Ton dabei ist (z. B. „Wer ist das?“ als Kategorie und nur ein Bild):
 
 - **Freitext** (die anderen tippen die Antwort), **Auswahl** (2 bis 6 Antworten, eine richtig) oder **Schätzfrage** (eine Zahl, siehe unten),
 - weitere Antworten, die auch zählen (z. B. „UdSSR“ neben „Sowjetunion“),
@@ -126,7 +126,7 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 
 **Versteckte Joker** – im Editor kannst du hinter eine Frage einen Joker legen. Niemand sieht ihn vorher. Wer die Frage richtig beantwortet, bekommt ihn (liegen mehrere richtig, alle mit den meisten Punkten). Hat niemand die Frage, ist er weg. Du siehst als Host in der Lösungsbox, dass dort einer liegt.
 
-**Duelle** – den **Duell-Joker** gibt es nur versteckt hinter Fragen. Am Spielende kommen zuerst die Duelle: Wer einen Duell-Joker hat, fordert auf dem eigenen Gerät jemanden heraus und setzt Punkte (höchstens so viele, wie er selbst hat). Wer gewinnt, nimmt der anderen Person den Einsatz ab – höchstens so viel, wie sie hat. Du wählst aus, was gespielt wird:
+**Duelle** – den **Duell-Joker** gibt es nur versteckt hinter Fragen. Am Spielende kommen zuerst die Duelle: Wer einen Duell-Joker hat, fordert auf dem eigenen Gerät jemanden heraus und setzt Punkte (höchstens so viele, wie er selbst hat). Wer gewinnt, nimmt der anderen Person den Einsatz ab – höchstens so viel, wie sie hat. Duelle gehen nie ins Minus, auch wenn „Minuspunkte erlaubt“ an ist. Du wählst aus, was gespielt wird:
 
 - **Aufzählung** (z. B. „Pokémon der 1. Generation“): Beide nennen abwechselnd etwas aus der Liste. Du tippst an, was genannt wurde – es erscheint bei allen, und die andere Person ist dran. Pro Zug läuft eine Zeit (im Editor einstellbar); du kannst sie pausieren, weiterlaufen lassen, ±5 Sekunden ändern, die Zeit pro Zug ändern oder bestimmen, wer dran ist. Ist eine Liste leer gespielt, nimmst du mit **Andere Aufzählung oder Frage** eine neue.
 - **Duell-Frage:** eine normale Frage (Freitext, Auswahl oder Schätzung) nur fürs Duell. Beide antworten gleichzeitig, du siehst einen Vorschlag und zeigst dann Antworten und Lösung allen.

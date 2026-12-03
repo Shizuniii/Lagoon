@@ -124,6 +124,7 @@ const rowValue = (board, r) => {
 function cellHTML(q, ci, r) {
   if (!q) return '<div class="ecell missing" aria-hidden="true"></div>';
   const text = String(q.question || '').trim();
+  const filled = Q.isFilled(q);
   const issues = questionIssues(q);
   const mediaIcon = q.media ? ICON[q.media.kind === 'youtube' ? 'video' : q.media.kind] || '' : '';
   const badges = [
@@ -136,10 +137,11 @@ function cellHTML(q, ci, r) {
     Q.isTeamKind(q.team) ? `<span class="ebadge team" title="Team-Frage: ${esc(Q.TEAM_SHORT[q.team])}">${ICON.team}</span>` : q.team === 'off' ? '<span class="ebadge" title="Einzeln, obwohl Kategorie oder Board Teams hat">einzeln</span>' : '',
     q.prize ? `<span class="ebadge prize" title="Versteckt: ${esc(Q.prizeName(q.prize))}">${q.prize === 'duel' ? ICON.duel : ICON.gift}</span>` : '',
   ].join('');
-  return `<button class="ecell${text ? ' filled' : ''}${issues.length ? ' warn' : ''}" data-action="quiz:e-question" data-c="${ci}" data-r="${r}"
-      aria-label="${esc(`Frage ${r + 1}, ${text ? text.slice(0, 60) : 'leer'}${issues.length ? '. Fehlt: ' + issues.join(', ') : ''}`)}">
+  const mediaOnly = filled && !text ? `nur ${KIND_LABEL[q.media.kind] || 'Medium'}` : '';
+  return `<button class="ecell${filled ? ' filled' : ''}${issues.length ? ' warn' : ''}" data-action="quiz:e-question" data-c="${ci}" data-r="${r}"
+      aria-label="${esc(`Frage ${r + 1}, ${text ? text.slice(0, 60) : mediaOnly || 'leer'}${issues.length ? '. Fehlt: ' + issues.join(', ') : ''}`)}">
     <span class="ecell-top"><span class="ecell-val">${q.value}</span>${badges}</span>
-    <span class="ecell-q">${text ? esc(text) : 'leer'}</span>
+    <span class="ecell-q${mediaOnly ? ' media-only' : ''}">${text ? esc(text) : mediaOnly ? esc(mediaOnly) : 'leer'}</span>
     ${issues.length ? `<span class="ecell-issue">${ICON.warn}${esc(issues[0])}</span>` : ''}</button>`;
 }
 
@@ -501,7 +503,7 @@ function openQuestionEditor(api, c, r) {
       <div class="segmented qtype" role="radiogroup" aria-label="Art der Frage">${Q.QTYPES.map(
         (t) => `<button type="button" class="seg${D.type === t ? ' on' : ''}" data-sa="type" data-type="${t}" aria-pressed="${D.type === t}">${Q.QTYPE_LABEL[t]}</button>`
       ).join('')}</div>
-      <label class="field"><span>Frage</span><textarea name="question" rows="3" maxlength="600" data-autofocus>${esc(D.question)}</textarea></label>
+      <label class="field"><span>Frage <span class="muted">– darf leer bleiben, wenn unten ein Bild, Video oder Ton dabei ist</span></span><textarea name="question" rows="3" maxlength="600" data-autofocus>${esc(D.question)}</textarea></label>
       <div class="stack" data-part="answer"></div>
       <label class="field"><span>Notiz für dich <span class="muted">– siehst nur du, schon während der Frage</span></span><textarea name="note" rows="2" maxlength="600" placeholder="z. B. Quelle: Lolalytics, alle Ränge, letzte 30 Tage">${esc(D.note || '')}</textarea></label>
       <section class="qform-section"><h3 class="qform-sub">Bild, Video oder Ton zur Frage</h3><div class="stack-tight" data-part="media"></div></section>
@@ -1005,7 +1007,7 @@ function boardSizeOps(board) {
     async delCat(ci = board.categories.length - 1) {
       const cat = board.categories[ci];
       if (!cat) return false;
-      if (cat.questions.some((x) => String(x.question || '').trim())) {
+      if (cat.questions.some((x) => Q.isFilled(x))) {
         const ok = await confirmDialog({ title: `„${cat.name}“ entfernen?`, text: 'Die Fragen dieser Kategorie gehen verloren.', ok: 'Entfernen', danger: true });
         if (!ok) return false;
       }
@@ -1025,7 +1027,7 @@ function boardSizeOps(board) {
     },
     async delRow() {
       if (rows <= 1) return false;
-      if (board.categories.some((c) => c.questions[rows - 1] && String(c.questions[rows - 1].question || '').trim())) {
+      if (board.categories.some((c) => Q.isFilled(c.questions[rows - 1]))) {
         const ok = await confirmDialog({ title: 'Letzte Zeile entfernen?', text: 'Die Fragen in der letzten Zeile gehen verloren.', ok: 'Entfernen', danger: true });
         if (!ok) return false;
       }

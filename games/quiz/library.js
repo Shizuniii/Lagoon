@@ -5,7 +5,7 @@
 
 import { store, makeId } from '../../core/ui.js';
 import { getFile, putFile, deleteFiles, allFileIds, blobToB64, fromB64, isHttps, linkKind, youtubeId } from './media.js';
-import { normalizeTiers, isTeamKind, PRIZE_TYPES } from './logic.js';
+import { normalizeTiers, isTeamKind, PRIZE_TYPES, isFilled } from './logic.js';
 
 export const FORMAT = 'spieleabend-quiz';
 const KEY = 'quizzes';
@@ -165,7 +165,7 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
     while (q.options.length < 2) q.options.push('');
     q.correct = Math.min(Math.max(0, int(raw.correct ?? raw.richtig, 0)), q.options.length - 1);
     q.answer = q.options[q.correct] || '';
-    if (q.question && q.options.filter(Boolean).length < 2) errors.push(`${where}: Auswahlfrage braucht mindestens 2 Antworten.`);
+    if (isFilled(q) && q.options.filter(Boolean).length < 2) errors.push(`${where}: Auswahlfrage braucht mindestens 2 Antworten.`);
   } else if (type === 'estimate') {
     const n = num(numberRaw ?? raw.answer ?? raw.antwort);
     q.number = Number.isFinite(n) ? n : null;
@@ -174,19 +174,19 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
     q.scoring = SCORINGS.includes(raw.scoring ?? raw.wertung) ? raw.scoring ?? raw.wertung : 'closest';
     q.tiers = q.scoring === 'tiers' || raw.tiers ? normalizeTiers(raw.tiers ?? raw.stufen) : null;
     q.answer = q.number != null ? `${q.number}${q.unit ? ' ' + q.unit : ''}` : '';
-    if (q.question && q.number == null) errors.push(`${where}: Schätzfrage braucht eine Zahl als Lösung.`);
+    if (isFilled(q) && q.number == null) errors.push(`${where}: Schätzfrage braucht eine Zahl als Lösung.`);
   } else {
     q.answer = str(raw.answer ?? raw.antwort, 300);
     const accept = raw.accept ?? raw.auchRichtig ?? [];
     q.accept = (Array.isArray(accept) ? accept : String(accept).split(',')).map((a) => str(a, 200)).filter(Boolean).slice(0, 10);
-    if (q.question && !q.answer && q.team !== 'same') errors.push(`${where}: Frage hat keine Antwort.`);
+    if (isFilled(q) && !q.answer && q.team !== 'same') errors.push(`${where}: Frage hat keine Antwort.`);
   }
   return q;
 }
 
 /** Was an einer Frage noch fehlt (für Hinweise im Editor). Leer = alles gut oder Feld leer. */
 export function questionIssues(q) {
-  if (!q || !String(q.question || '').trim()) return [];
+  if (!isFilled(q)) return [];
   const out = [];
   if (q.type === 'choice') {
     const opts = (q.options || []).filter((o) => String(o).trim());
@@ -383,7 +383,7 @@ export function stats(quiz) {
       categories++;
       (c.questions || []).forEach((q) => {
         questions++;
-        if (String(q.question || '').trim()) filled++;
+        if (isFilled(q)) filled++;
         if (q.media) media++;
         if (questionIssues(q).length) issues++;
       });
