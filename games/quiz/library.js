@@ -5,13 +5,17 @@
 
 import { store, makeId } from '../../core/ui.js';
 import { getFile, putFile, deleteFiles, allFileIds, blobToB64, fromB64, isHttps, linkKind, youtubeId } from './media.js';
+import { normalizeTiers, isTeamKind, PRIZE_TYPES } from './logic.js';
 
 export const FORMAT = 'spieleabend-quiz';
 const KEY = 'quizzes';
 const MODES = ['', 'turn', 'buzzer', 'solo', 'all'];
 export const TYPES = ['text', 'choice', 'estimate'];
-export const SCORINGS = ['closest', 'farthest', 'range'];
-export const LIMITS = { boards: 10, cats: 8, rows: 10, options: 6, time: 600, value: 100000, hints: 6 };
+export const SCORINGS = ['closest', 'farthest', 'range', 'rank', 'tiers'];
+export const LIMITS = { boards: 10, cats: 8, rows: 10, options: 6, time: 600, value: 100000, hints: 6, duelLists: 30, duelItems: 200, duelQuestions: 30 };
+/** Team-Art einer Frage: '' = wie Kategorie/Board, 'off' = keine Teams, sonst eine Art aus TEAM_KINDS. */
+const teamOf = (v, allowOff = true) => (isTeamKind(v) ? v : allowOff && v === 'off' ? 'off' : '');
+const prizeOf = (v) => (PRIZE_TYPES.includes(v) ? v : '');
 export const DEFAULT_SIZE = { cats: 5, rows: 4 };
 
 const str = (v, max = 500) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max);
@@ -45,8 +49,15 @@ export function blankQuestion(value) {
     hints: [],
     hintCost: 0,
     note: '',
+    team: '',
+    prize: '',
+    tiers: null,
   };
 }
+
+export const blankDuels = () => ({ lists: [], questions: [] });
+export const blankDuelList = () => ({ title: '', items: [], seconds: 10 });
+export const blankDuelQuestion = () => ({ type: 'text', question: '', answer: '', accept: [], options: ['', '', '', ''], correct: 0, number: null, unit: '', note: '' });
 
 export const defaultValues = (rows) => Array.from({ length: rows }, (_, r) => (r + 1) * 100);
 
@@ -137,6 +148,8 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
   q.solutionMedia = normalizeMedia(raw.solutionMedia ?? raw.loesungMedien ?? raw.lösungMedien, errors, where);
   q.hints = normalizeHints(raw.hints ?? raw.hinweise, errors, where);
   q.hintCost = Math.max(0, Math.min(LIMITS.value, int(raw.hintCost ?? raw.hinweisKosten ?? raw.hinweisAbzug, 0)));
+  q.team = teamOf(raw.team);
+  q.prize = prizeOf(raw.prize ?? raw.joker);
   const options = Array.isArray(raw.options ?? raw.optionen) ? (raw.options ?? raw.optionen).map((o) => str(o, 200)) : null;
   const numberRaw = raw.number ?? raw.zahl;
   const type = TYPES.includes(raw.type)
@@ -159,13 +172,14 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
     q.unit = str(raw.unit ?? raw.einheit, 30);
     q.tolerance = parseTolerance(raw.tolerance ?? raw.toleranz ?? raw.fehlerbereich);
     q.scoring = SCORINGS.includes(raw.scoring ?? raw.wertung) ? raw.scoring ?? raw.wertung : 'closest';
+    q.tiers = q.scoring === 'tiers' || raw.tiers ? normalizeTiers(raw.tiers ?? raw.stufen) : null;
     q.answer = q.number != null ? `${q.number}${q.unit ? ' ' + q.unit : ''}` : '';
     if (q.question && q.number == null) errors.push(`${where}: Schätzfrage braucht eine Zahl als Lösung.`);
   } else {
     q.answer = str(raw.answer ?? raw.antwort, 300);
     const accept = raw.accept ?? raw.auchRichtig ?? [];
     q.accept = (Array.isArray(accept) ? accept : String(accept).split(',')).map((a) => str(a, 200)).filter(Boolean).slice(0, 10);
-    if (q.question && !q.answer) errors.push(`${where}: Frage hat keine Antwort.`);
+    if (q.question && !q.answer && q.team !== 'same') errors.push(`${where}: Frage hat keine Antwort.`);
   }
   return q;
 }
@@ -180,7 +194,34 @@ export function questionIssues(q) {
     if (!String((q.options || [])[q.correct] || '').trim()) out.push('Richtige Antwort markieren');
   } else if (q.type === 'estimate') {
     if (q.number == null || !Number.isFinite(Number(q.number))) out.push('Zahl fehlt');
-  } else if (!String(q.answer || '').trim()) out.push('Antwort fehlt');
+  } else if (!String(q.answer || '').trim() && q.team !== 'same') out.push('Antwort fehlt');
+  return out;
+}
+
+/** Duell-Bereich: Aufzählungen (Listen mit Einträgen) und eigene Fragen. */
+export function normalizeDuels(raw, errors = []) {
+  const out = blankDuels();
+  if (!raw || typeof raw !== 'object') return out;
+  out.lists = (Array.isArray(raw.lists ?? raw.listen) ? raw.lists ?? raw.listen : [])
+    .slice(0, LIMITS.duelLists)
+    .map((l) => {
+      if (!l || typeof l !== 'object') return null;
+      const items = (Array.isArray(l.items ?? l.eintraege ?? l.einträge) ? l.items ?? l.eintraege ?? l.einträge : String(l.items || '').split('\n'))
+        .map((x) => str(x, 120))
+        .filter(Boolean);
+      const uniq = [...new Set(items)].slice(0, LIMITS.duelItems);
+      return { title: str(l.title ?? l.titel, 120), items: uniq, seconds: Math.max(3, Math.min(120, int(l.seconds ?? l.sekunden, 10))) };
+    })
+    .filter((l) => l && (l.title || l.items.length));
+  out.questions = (Array.isArray(raw.questions ?? raw.fragen) ? raw.questions ?? raw.fragen : [])
+    .slice(0, LIMITS.duelQuestions)
+    .map((q, i) => {
+      const n = normalizeQuestion(q, 0, errors, `Duell-Frage ${i + 1}`);
+      const keep = blankDuelQuestion();
+      Object.keys(keep).forEach((k) => (keep[k] = n[k]));
+      return keep;
+    })
+    .filter((q) => q.question);
   return out;
 }
 
@@ -194,16 +235,20 @@ export function validateQuiz(raw) {
     id: makeId(),
     title: str(raw.title ?? raw.titel, 80) || 'Quiz ohne Namen',
     defaultMode: MODES.includes(raw.defaultMode) && raw.defaultMode ? raw.defaultMode : 'turn',
+    duels: normalizeDuels(raw.duels ?? raw.duelle, errors),
     boards: boardsRaw.slice(0, LIMITS.boards).map((b, bi) => {
       const cats = Array.isArray(b && (b.categories ?? b.kategorien)) ? b.categories ?? b.kategorien : [];
       if (!cats.length) errors.push(`Board ${bi + 1}: keine Kategorien.`);
       return {
         title: str(b && (b.title ?? b.titel), 60) || `Board ${bi + 1}`,
         multiplier: Math.max(1, Math.min(10, Number(b && (b.multiplier ?? b.multiplikator)) || 1)),
+        team: teamOf(b && b.team, false),
+        fixedTeams: !!(b && (b.fixedTeams ?? b.festeTeams)),
         categories: cats.slice(0, LIMITS.cats).map((c, ci) => {
           const qs = Array.isArray(c && (c.questions ?? c.fragen)) ? c.questions ?? c.fragen : [];
           return {
             name: str(c && (c.name ?? c.title), 40) || `Kategorie ${ci + 1}`,
+            team: teamOf(c && c.team, false),
             questions: qs.slice(0, LIMITS.rows).map((q, qi) => normalizeQuestion(q, (qi + 1) * 100, errors, `Board ${bi + 1}, „${str(c && c.name, 40) || ci + 1}“, Frage ${qi + 1}`)),
           };
         }),
@@ -430,4 +475,13 @@ export function addSample() {
   const { quiz } = validateQuiz(JSON.parse(JSON.stringify(SAMPLE)));
   saveQuiz(quiz);
   return quiz;
+}
+
+/** Welche Team-Art bei diesem Feld gilt: Frage vor Kategorie vor Board; „off“ an der Frage schaltet Teams ab. */
+export function teamKindAt(quiz, b, c, r) {
+  const board = quiz && quiz.boards && quiz.boards[b];
+  const cat = board && board.categories[c];
+  const q = cat && cat.questions[r];
+  if (!q || q.team === 'off') return null;
+  return isTeamKind(q.team) ? q.team : isTeamKind(cat.team) ? cat.team : isTeamKind(board.team) ? board.team : null;
 }

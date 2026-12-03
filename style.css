@@ -1368,3 +1368,125 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .tol-preview strong { color: var(--chalk); }
 .host-solution .host-note { margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(158, 230, 196, 0.25); white-space: pre-line; overflow-wrap: anywhere; font-size: var(--t-meta); }
 .host-solution .host-note span { display: block; margin-bottom: 2px; }
+
+/* ---------- Quizwand 2.6: Teams, versteckte Joker, Endspurt, Könige, Duelle ---------- */
+
+.team-list, .team-scores, .review-teams, .king-list, .duel-log, .duel-holders, .duel-cards, .tier-list { list-style: none; margin: 0; padding: 0; }
+
+/* Team-Kennzeichen (Nummer im Farbkreis) */
+.team-tag {
+  display: inline-grid; place-items: center; min-width: 1.45em; height: 1.45em; padding: 0 4px;
+  border-radius: 999px; font-size: 0.74rem; font-weight: 800; color: var(--pen); line-height: 1;
+  font-variant-numeric: tabular-nums; flex: none;
+}
+.team-tag.t1 { background: var(--c-yellow); }
+.team-tag.t2 { background: var(--c-sky); }
+.team-tag.t3 { background: var(--c-pink); }
+.team-tag.t4 { background: var(--c-mint); }
+.team-tag.t5 { background: var(--c-orange); }
+.team-tag.t6 { background: var(--c-lilac); }
+.score-chip .team-tag, .hp-name .team-tag, .final-row .team-tag { margin-left: 2px; }
+
+.team-list { display: flex; flex-direction: column; gap: 10px; }
+.team-box { padding: 10px 12px; border-radius: 14px; background: var(--board-2); display: flex; flex-direction: column; gap: 8px; }
+.team-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.team-sum { margin-left: auto; font-family: var(--marker); font-size: 1.15rem; }
+.team-box .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-scores { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: var(--t-meta); }
+.team-scores li { display: inline-flex; align-items: center; gap: 6px; }
+.team-scores .ts-names { color: var(--mist); }
+.team-banner, .prize-box, .duel-note {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 14px;
+  background: rgba(134, 204, 255, 0.12); border: 1.5px solid var(--c-sky);
+}
+.team-banner > .ico, .duel-note > .ico { width: 22px; height: 22px; flex: none; margin-top: 2px; color: var(--c-sky); }
+.team-banner p { margin: 0; }
+.team-banner .team-tag { vertical-align: 1px; }
+
+/* Versteckter Joker */
+.prize-box { background: rgba(255, 216, 77, 0.12); border-color: var(--c-yellow); }
+.prize-ico .ico { width: 26px; height: 26px; color: var(--c-yellow); }
+.prize-box p { margin: 0; }
+.host-solution .host-prize { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: 700; color: var(--c-yellow); }
+.host-solution .host-prize .ico { width: 16px; height: 16px; }
+.duel-note { background: rgba(255, 141, 187, 0.1); border-color: var(--c-pink); margin-top: 10px; font-size: var(--t-meta); }
+.duel-note > .ico { color: var(--c-pink); }
+
+/* Endspurt und Königinnen/Könige */
+.final-banner {
+  margin: 0; padding: 8px 14px; border-radius: 12px; text-align: center;
+  font-family: var(--marker); font-size: 1.15rem; color: var(--pen); background: var(--c-orange);
+}
+.tile.open.final { box-shadow: 0 0 0 3px var(--c-orange), 0 10px 16px -12px rgba(0, 0, 0, 0.9); }
+.qmeta .qmeta-mode.final { background: var(--c-orange); color: var(--pen); }
+.qmeta .qmeta-mode.team { background: rgba(134, 204, 255, 0.22); }
+.qcat-head.has-king { flex-direction: column; align-items: center; gap: 2px; }
+.cat-king { display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 800; color: var(--c-yellow); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cat-king .crown { width: 14px; height: 14px; flex: none; }
+.king-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.king-list .crown { width: 18px; height: 18px; color: var(--c-yellow); }
+
+/* Timer-Knöpfe */
+.timer-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.timer-label { display: inline-flex; align-items: center; gap: 4px; color: var(--mist); font-size: var(--t-meta); font-weight: 700; }
+.timer-label .ico { width: 16px; height: 16px; }
+.buzz-time { margin: 0; text-align: center; color: var(--mist); font-weight: 700; }
+
+/* Auswertung nach Teams */
+.review-teams { display: flex; flex-direction: column; gap: 12px; }
+.review-team { padding: 10px; border-radius: 14px; background: rgba(70, 59, 110, 0.35); display: flex; flex-direction: column; gap: 8px; }
+.review-team .team-head .review-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.chips.big .chip { min-height: 52px; font-size: var(--t-body); padding: 10px 18px; }
+.chip.picked { opacity: 0.6; }
+
+/* Editor */
+.ed-teambar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 18px; }
+.ed-teambar .field { min-width: 16em; }
+.ecat-team { display: inline-grid; place-items: center; color: var(--c-sky); }
+.ecat-team .ico { width: 16px; height: 16px; }
+.ebadge.team { background: rgba(134, 204, 255, 0.2); color: var(--c-sky); }
+.ebadge.prize { background: rgba(255, 216, 77, 0.18); color: var(--c-yellow); }
+.count-pill:not(:empty) { display: inline-grid; place-items: center; min-width: 1.5em; padding: 0 5px; border-radius: 999px; background: var(--c-pink); color: var(--pen); font-size: 0.78rem; font-weight: 800; }
+.tier-list { display: flex; flex-direction: column; gap: 8px; }
+.tier-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tier-list input { width: 5.2em; min-height: 44px; padding: 8px 10px; background: var(--night); border: 1.5px solid var(--edge); border-radius: 10px; font-variant-numeric: tabular-nums; }
+.tier-list input:focus { border-color: var(--c-yellow); outline: none; }
+.duel-editor h2 { font-size: var(--t-h2); }
+.duel-cards { display: flex; flex-direction: column; gap: 14px; }
+.duel-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--board); border: 1.5px solid var(--edge); }
+
+/* Duelle im Spiel */
+.duel-screen { max-width: 820px; }
+.duel-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.duel-side { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px; border-radius: 16px; background: var(--board-2); text-align: center; }
+.duel-side strong { font-size: var(--t-lead); overflow-wrap: anywhere; }
+.duel-side.won { box-shadow: 0 0 0 3px var(--c-mint); }
+.duel-side.lost { opacity: 0.6; }
+.duel-score { font-family: var(--marker); font-size: 1.4rem; color: var(--c-yellow); }
+.duel-vs { display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 800; color: var(--c-pink); font-size: var(--t-meta); }
+.duel-vs .ico { width: 30px; height: 30px; }
+.duel-turn { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--t-lead); font-weight: 750; }
+.duel-turn.me { color: var(--c-yellow); font-family: var(--marker); font-weight: 400; font-size: 1.5rem; }
+.duel-turn.timeup { color: var(--danger); }
+.duel-time { color: var(--mist); font-family: var(--ui); font-size: var(--t-body); font-weight: 700; }
+.duel-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.duel-item { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 44px; border-radius: 10px; border: 1.5px solid var(--edge); background: transparent; font-weight: 650; color: var(--chalk); }
+button.duel-item { cursor: pointer; }
+button.duel-item:hover { border-color: var(--c-yellow); }
+.duel-item.on { background: var(--chalk); color: var(--pen); border-color: var(--chalk); }
+.duel-item .swatch { width: 12px; height: 12px; }
+.duel-ctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.duel-pick { display: flex; flex-direction: column; gap: 8px; }
+.duel-pick .btn { justify-content: flex-start; text-align: left; flex-wrap: wrap; }
+.duel-pick small { color: var(--mist); font-weight: 600; }
+.duel-tip { margin: 0; font-size: var(--t-lead); }
+.duel-holders { display: flex; flex-direction: column; gap: 8px; }
+.duel-holders li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 14px; background: var(--board-2); }
+.duel-holders .btn { margin-left: auto; }
+.duel-log { display: flex; flex-direction: column; gap: 4px; color: var(--mist); font-size: var(--t-meta); }
+.view-quiz-duel .stage-box, .view-quiz-hostDuel .stage-box { margin-top: 12px; }
+@media (max-width: 520px) {
+  .duel-head { grid-template-columns: 1fr 1fr; }
+  .duel-vs { grid-column: 1 / -1; order: -1; flex-direction: row; justify-content: center; gap: 8px; }
+}
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }

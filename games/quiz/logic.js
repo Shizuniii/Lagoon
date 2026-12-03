@@ -19,6 +19,9 @@
 //   jokers: { set: {typ: anzahl}, left: { uid: {typ: anzahl} } },   // Joker je Person
 //   fx: { double|skip|shield|peek|fifty: { uid: true } },           // Joker-Wirkung für die nächste/aktuelle Frage
 //   jlog: [{ id, type, uid, target, at }], jseen: { uid: letzteJokerId }
+//   teams: { list: [{ id, members: [uid] }], fixed, keep, size },   // Teams (siehe „Teams“)
+//   duelJ: { uid: anzahl }, duel: null | {...},                     // Duell-Joker und laufendes Duell
+//   kingPaid: [{ uid, b, c, bonus }]                                 // ausgezahlte Königsboni
 // }
 
 export const MODES = ['turn', 'buzzer', 'solo', 'all'];
@@ -37,6 +40,11 @@ export const DEFAULT_RULES = {
   winnerPicks: false,
   earlyLock: false,
   answerTime: 0, // Sekunden, 0 = aus
+  teamSplit: false, // Kurzzeit-Teams: Punkte unter den Mitgliedern teilen statt jedem die vollen
+  finalN: 0, // Endspurt: ab so vielen offenen Fragen auf dem Board zählen sie mehr (0 = aus)
+  finalKind: 'mult', // 'mult' = mal finalAmount, 'plus' = plus finalAmount Punkte
+  finalAmount: 2,
+  kingBonus: 0, // Königin/König der Kategorie: Bonus am Spielende (0 = aus)
 };
 
 export const QTYPES = ['text', 'choice', 'estimate'];
@@ -45,7 +53,21 @@ export const EST_SCORING = {
   closest: 'Nächste Schätzung gewinnt',
   farthest: 'Weiteste Schätzung verliert',
   range: 'Alle im Fehlerbereich gewinnen',
+  rank: 'Rangliste: je näher, desto mehr Punkte',
+  tiers: 'Stufen nach Abstand (z. B. 10 %, 20 %, 30 %)',
 };
+/** Stufen für „Stufen nach Abstand“: bis d daneben gibt es p Prozent der Punkte. */
+export const DEFAULT_TIERS = { mode: 'pct', steps: [{ d: 10, p: 100 }, { d: 20, p: 60 }, { d: 30, p: 30 }] };
+
+/** Team-Fragen: wie ein Team Punkte holt. */
+export const TEAM_KINDS = {
+  all: 'Alle im Team müssen richtig liegen',
+  count: 'Punkte anteilig nach richtigen Antworten im Team',
+  same: 'Alle im Team müssen dasselbe schreiben',
+  relay: 'Buzzer-Staffel: Wer buzzert, antwortet nicht selbst',
+};
+export const TEAM_SHORT = { all: 'Alle richtig', count: 'Anteilig', same: 'Gleiche Antwort', relay: 'Buzzer-Staffel' };
+export const isTeamKind = (k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(TEAM_KINDS, k);
 
 /**
  * Joker und was sie tun. Eingesetzt werden sie in der Joker-Runde: nach der Feldwahl,
@@ -147,8 +169,10 @@ export function syncPlayers(st, players) {
   const sameLeft = JSON.stringify(left) === JSON.stringify(jk.left || {});
   let turn = st.turn;
   if (st.phase !== 'lobby' && (!turn || !order.includes(turn))) turn = order.length ? nextInOrder(order, turn, list(st.order)) : null;
-  if (sameOrder && sameScores && sameColors && sameLeft && turn === st.turn && st.jokers) return st;
-  return bump({ ...st, order, scores, colors, turn, jokers: { set: { ...NO_JOKERS, ...(jk.set || {}) }, left } });
+  const synced = syncTeams({ ...st, order });
+  const sameTeams = synced.teams === st.teams;
+  if (sameOrder && sameScores && sameColors && sameLeft && sameTeams && turn === st.turn && st.jokers) return st;
+  return bump({ ...st, order, scores, colors, turn, jokers: { set: { ...NO_JOKERS, ...(jk.set || {}) }, left }, ...(sameTeams ? {} : { teams: synced.teams }) });
 }
 
 function nextInOrder(order, uid, previousOrder = null) {
@@ -232,8 +256,20 @@ export function undo(st) {
 }
 
 export function setRule(st, key, value) {
-  if (!(key in DEFAULT_RULES) || st.rules[key] === value) return st;
-  return bump({ ...st, rules: { ...st.rules, [key]: value } });
+  if (!(key in DEFAULT_RULES)) return st;
+  let v = value;
+  if (typeof DEFAULT_RULES[key] === 'number') {
+    v = Number(value);
+    if (!Number.isFinite(v)) return st;
+    if (key === 'finalAmount' && (st.rules || {}).finalKind !== 'plus') v = Math.max(1, Math.min(10, Math.round(v * 2) / 2)); // mal 1 bis 10, halbe Schritte
+    else v = Math.max(0, Math.min(key === 'finalN' ? 100 : 100000, Math.round(v)));
+  } else if (typeof DEFAULT_RULES[key] === 'boolean') v = !!value;
+  else if (key === 'finalKind' && v !== 'plus' && v !== 'mult') return st;
+  if ((st.rules || {})[key] === v) return st;
+  const rules = { ...DEFAULT_RULES, ...(st.rules || {}), [key]: v };
+  // Beim Wechsel zwischen „mal“ und „plus“ passt der alte Wert nicht mehr: Standard der neuen Art nehmen.
+  if (key === 'finalKind') rules.finalAmount = v === 'plus' ? 100 : 2;
+  return bump({ ...st, rules });
 }
 
 export function setAfterWrong(st, value) {
@@ -253,14 +289,19 @@ export function reopenTile(st, key) {
   return bump({ ...st, used });
 }
 
+/** Spiel beenden: Königsboni gutschreiben; hat jemand Duell-Joker, kommen zuerst die Duelle. */
 export function endGame(st, { now }) {
-  if (st.phase === 'question') return st;
-  return bump({ ...st, phase: 'end', endedAt: now });
+  if (st.phase === 'question' || st.phase === 'end' || st.phase === 'duel') return st;
+  const s = payKings(st);
+  if (duelHolders(s).length) return bump({ ...s, phase: 'duel', duel: null, endedAt: now });
+  return bump({ ...s, phase: 'end', endedAt: now });
 }
 
 export function resumeGame(st) {
-  if (st.phase !== 'end') return st;
-  return bump({ ...st, phase: 'board' });
+  if (st.phase !== 'end' && st.phase !== 'duel') return st;
+  if (st.phase === 'duel' && st.duel && st.duel.stage !== 'done') return st;
+  const s = st.duel ? closeDuel(st) : st;
+  return bump({ ...refundKings(s), phase: 'board', duel: null });
 }
 
 export function boardDone(st, b = st.board) {
@@ -310,8 +351,12 @@ export const JOKER_SHOW_MS = 2000; // so lange wird ein eingesetzter Joker anges
 
 /** Was alle schon wissen dürfen, sobald ein Feld gewählt ist: Kategorie, Wert, Art der Frage – nicht die Frage. */
 function questionMeta(st, { b, c, r, question, defaultMode = 'turn' }) {
-  const mode = MODES.includes(question.mode) ? question.mode : MODES.includes(defaultMode) ? defaultMode : 'turn';
+  const team = isTeamKind(question.team) ? question.team : null;
+  // Team-Fragen: Staffel läuft über den Buzzer, die anderen beantworten alle gleichzeitig.
+  const mode = team ? (team === 'relay' ? 'buzzer' : 'all') : MODES.includes(question.mode) ? question.mode : MODES.includes(defaultMode) ? defaultMode : 'turn';
   const type = QTYPES.includes(question.type) ? question.type : 'text';
+  const base = tileValue(st, b, c, r);
+  const final = finalActive(st, b);
   // key: Kennung genau dieser Frage-Öffnung. Wird ein Feld zurückgelegt oder wieder geöffnet und
   // später erneut gewählt, bekommt es eine neue Kennung – alte Eingaben passen dann nicht mehr.
   return {
@@ -321,9 +366,11 @@ function questionMeta(st, { b, c, r, question, defaultMode = 'turn' }) {
     c,
     r,
     cat: st.boards[b].cats[c].name,
-    value: tileValue(st, b, c, r),
+    value: final ? finalValue(st, base) : base,
+    ...(final ? { final: true, base } : {}),
     type,
     mode,
+    team,
     nopts: type === 'choice' ? list(question.options).filter((o) => String(o || '').trim()).length : 0,
     mkind: (question.media && question.media.kind) || null,
     nhints: hintList(question).length,
@@ -483,6 +530,9 @@ function startQuestion(st, base, { question, now, window, media }) {
     revealedAt: now,
   };
   let s = bump({ ...st, phase: 'question', q });
+  // Board als Teamspiel: Teams werden fest (Punkte zählen fürs Team), bis der Host sie auflöst.
+  if (question.fixTeams && !teamsOf(s).fixed) s = setFixedTeams(s, true);
+  if (q.team || question.fixTeams) s = ensureTeams(s);
   if (s.jarm) s = applyArmed(s, now);
   const mode = q.mode;
   const first = mode === 'turn' || mode === 'solo' ? firstAnswerer(s, q.picker) : null;
@@ -501,7 +551,36 @@ function startQuestion(st, base, { question, now, window, media }) {
 /** Was bei einer Schätzfrage alle wissen dürfen: der Fehlerbereich und wie gewertet wird – nicht die Zahl. */
 function publicEstimate(question) {
   const tol = question.tolerance && Number(question.tolerance.value) > 0 ? { value: Number(question.tolerance.value), mode: question.tolerance.mode === 'pct' ? 'pct' : 'abs' } : null;
-  return { tol, scoring: EST_SCORING[question.scoring] ? question.scoring : 'closest' };
+  const scoring = EST_SCORING[question.scoring] ? question.scoring : 'closest';
+  return { tol, scoring, ...(scoring === 'tiers' ? { tiers: normalizeTiers(question.tiers) } : {}) };
+}
+
+/** Stufen in feste Form bringen: aufsteigend nach Abstand, Anteile 1–100 %, höchstens 6 Stufen. */
+export function normalizeTiers(raw) {
+  const src = raw && typeof raw === 'object' ? raw : DEFAULT_TIERS;
+  const steps = list(src.steps)
+    .map((x) => ({ d: Number(x && x.d), p: Math.round(Number(x && x.p)) }))
+    .filter((x) => Number.isFinite(x.d) && x.d >= 0 && x.p > 0 && x.p <= 100)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 6);
+  return { mode: src.mode === 'abs' ? 'abs' : 'pct', steps: steps.length ? steps : DEFAULT_TIERS.steps.map((x) => ({ ...x })) };
+}
+
+/** Anteil der Punkte (0–1) nach Stufen: die erste Stufe, in die der Abstand passt. */
+export function tierShare(tiers, num, target) {
+  const t = normalizeTiers(tiers);
+  if (!Number.isFinite(num) || !Number.isFinite(target)) return 0;
+  const raw = Math.abs(num - target);
+  const d = t.mode === 'pct' ? (target ? (raw / Math.abs(target)) * 100 : raw < 1e-9 ? 0 : Infinity) : raw;
+  const hit = t.steps.find((x) => d <= x.d + 1e-9);
+  return hit ? hit.p / 100 : 0;
+}
+
+/** Text zu den Stufen, z. B. „bis 10 % daneben: 100 %, bis 20 %: 60 %“. */
+export function tiersText(tiers, unit = '') {
+  const t = normalizeTiers(tiers);
+  const u = t.mode === 'pct' ? ' %' : unit ? ' ' + unit : '';
+  return t.steps.map((x, i) => `${i ? 'bis' : 'Bis'} ${fmtNumber(x.d)}${u} daneben: ${x.p} % der Punkte`).join(', ');
 }
 
 const answerMs = (st) => ((st.q && st.q.time) || st.rules.answerTime || 0) * 1000;
@@ -558,6 +637,19 @@ export function resolveBuzz(st, entries, { now }) {
   valid.forEach((e) => {
     if (!(e.uid in times)) times[e.uid] = Math.round(e.reaction);
   });
+  if (st.q.team === 'relay') {
+    // Wer buzzert, antwortet nicht selbst: das andere Teammitglied – bei größeren Teams wählt die Person aus.
+    const options = mates(st, best.uid).filter((u) => list(st.order).includes(u) && !sitsOut(st, u));
+    const buzz = { ...st.q.buzz, times, winner: best.uid };
+    if (options.length >= 2) {
+      return bump({ ...st, q: { ...st.q, stage: 'relay', answering: null, attempt: st.q.attempt + 1, deadline: now + RELAY_MS, relay: { presser: best.uid, options }, buzz } });
+    }
+    const who = options[0] || best.uid;
+    return bump({
+      ...st,
+      q: { ...st.q, stage: 'answer', answering: who, attempt: st.q.attempt + 1, deadline: answerMs(st) ? now + answerMs(st) : null, relay: { presser: best.uid, options, to: who }, buzz },
+    });
+  }
   return bump({
     ...st,
     q: {
@@ -630,9 +722,16 @@ export function toReview(st) {
   return bump({ ...st, q: { ...q, stage: 'review', given: q.given || {} } });
 }
 
-export function timeout(st, { now }) {
+export function timeout(st, { now, rng = Math.random }) {
   const q = st.q;
-  if (!q || !q.deadline || now < q.deadline || (q.stage !== 'answer' && q.stage !== 'all')) return st;
+  if (!q || !q.deadline || now < q.deadline) return st;
+  if (q.stage === 'buzz') return closeQuestion({ ...st, q: { ...q, timedOut: true } }, { now, winner: null });
+  if (q.stage === 'relay') {
+    // Hat die buzzernde Person nicht gewählt, antwortet ein zufälliges Teammitglied.
+    const opts = list(q.relay && q.relay.options);
+    return opts.length ? relayPick(st, q.relay.presser, opts[Math.floor(rng() * opts.length)], { now, force: true }) : st;
+  }
+  if (q.stage !== 'answer' && q.stage !== 'all') return st;
   const given = q.stage === 'answer' && q.answering ? { ...(q.given || {}), [q.answering]: { timeout: true } } : q.given || {};
   return bump({ ...st, q: { ...q, stage: 'review', given } });
 }
@@ -785,13 +884,24 @@ export function estimateVerdicts(question, rows, { single }) {
   const unit = question.unit || '';
   const nums = rows.filter((r) => r.given && Number.isFinite(r.given.num));
   const dist = (r) => Math.abs(r.given.num - target);
-  const scoring = single ? 'range' : question.scoring || 'closest';
+  const scoring = single ? (question.scoring === 'tiers' ? 'tiers' : 'range') : question.scoring || 'closest';
   const min = nums.length ? Math.min(...nums.map(dist)) : null;
   const max = nums.length ? Math.max(...nums.map(dist)) : null;
   return rows.map((r) => {
     if (!r.given || !Number.isFinite(r.given.num)) return { ...r, ok: r.given ? false : null, reason: r.given ? 'keine Zahl' : 'keine Antwort' };
     const d = dist(r);
     const where = distText(r.given.num, target, unit);
+    if (scoring === 'rank') {
+      // Alle bekommen Punkte: die nächste Schätzung alle, die weiteste am wenigsten (Gleichstand = gleicher Platz)
+      const n = nums.length;
+      const closer = nums.filter((o) => dist(o) < d - 1e-9).length;
+      const share = (n - closer) / n;
+      return { ...r, ok: true, share, reason: `Platz ${closer + 1} von ${n} (${Math.round(share * 100)} % der Punkte), ${where}` };
+    }
+    if (scoring === 'tiers') {
+      const share = tierShare(question.tiers, r.given.num, target);
+      return { ...r, ok: share > 0, share, reason: share > 0 ? `${Math.round(share * 100)} % der Punkte, ${where}` : `außerhalb aller Stufen, ${where}` };
+    }
     if (scoring === 'closest') return { ...r, ok: d === min, reason: d === min ? `am nächsten dran, ${where}` : where };
     if (scoring === 'farthest' && nums.length >= 2) return { ...r, ok: d !== max, reason: d === max ? `am weitesten weg, ${where}` : where };
     const ok = withinTolerance(r.given.num, target, tol);
@@ -829,7 +939,6 @@ export function proposal(st, question) {
   const q = st.q;
   if (!q) return [];
   let rows = [];
-  const stolenFor = (uid) => q.mode === 'turn' && (q.owner || q.picker) && uid !== (q.owner || q.picker);
   if (q.mode === 'all') {
     list(st.order)
       .filter((uid) => !sitsOut(st, uid))
@@ -841,8 +950,11 @@ export function proposal(st, question) {
     const raw = q.given && q.given[q.answering];
     rows.push({ uid: q.answering, given: raw && raw !== true ? raw : null, oral: !raw });
   }
-  if (q.type === 'estimate') {
-    rows = estimateVerdicts(question, rows, { single: q.mode !== 'all' }).map((row) =>
+  if (q.team === 'same') {
+    rows = sameVerdicts(st, rows);
+  } else if (q.type === 'estimate') {
+    // Team-Fragen: jede Person muss im Fehlerbereich liegen (Wertung wie bei einer einzelnen Antwort)
+    rows = estimateVerdicts(question, rows, { single: q.mode !== 'all' || !!q.team }).map((row) =>
       row.oral && !row.given ? { ...row, ok: null, reason: 'mündlich' } : row
     );
   } else {
@@ -851,32 +963,305 @@ export function proposal(st, question) {
       return { ...row, ok: null, reason: row.loading ? 'Antwort wird geladen' : row.oral ? 'mündlich' : 'keine Antwort' };
     });
   }
+  const verdicts = Object.fromEntries(rows.map((r) => [r.uid, r.ok]));
+  const shares = Object.fromEntries(rows.filter((r) => r.share != null).map((r) => [r.uid, r.share]));
+  const { deltas } = deltasFor(st, verdicts, { shares });
   return rows.map((row) => ({
     uid: row.uid,
     given: row.given,
     ok: row.ok,
     reason: row.reason,
-    delta: row.ok == null ? 0 : effectiveDelta(st, row.uid, scoreDelta(valueFor(q, row.uid), row.ok, { stolen: stolenFor(row.uid), rules: st.rules })),
+    ...(row.share != null ? { share: row.share } : {}),
+    delta: deltas[row.uid] || 0,
   }));
 }
 
-export function judge(st, verdicts, { now, custom = {}, window = 600 } = {}) {
+/** „Gleiche Antwort“: Haben alle im Team dasselbe geschrieben? Dann stimmt es für alle im Team. */
+function sameVerdicts(st, rows) {
+  const by = Object.fromEntries(rows.map((r) => [r.uid, r]));
+  const out = {};
+  const same = (a, b) => {
+    if (!a || !b) return false;
+    if (a.choice != null || b.choice != null) return a.choice === b.choice;
+    if (a.num != null || b.num != null) return Number.isFinite(a.num) && a.num === b.num;
+    return similarity(a.text, b.text) >= 0.82 || (norm(a.text) && norm(a.text) === norm(b.text));
+  };
+  teamsOf(st).list.forEach((t) => {
+    const ms = t.members.filter((u) => by[u]);
+    const given = ms.map((u) => by[u].given);
+    const all = ms.length > 0 && given.every((g) => g && (g.text == null || String(g.text).trim()));
+    const ok = all && given.every((g) => same(g, given[0]));
+    ms.forEach((u) => {
+      const loading = by[u].loading;
+      out[u] = { ...by[u], ok: loading ? null : ok, reason: loading ? 'Antwort wird geladen' : !all ? 'im Team fehlt eine Antwort' : ok ? 'alle im Team gleich' : 'im Team nicht gleich' };
+    });
+  });
+  return rows.map((r) => out[r.uid] || { ...r, ok: r.given ? false : null, reason: r.given ? 'in keinem Team' : 'keine Antwort' });
+}
+
+// ---------- Teams ----------
+
+const TEAM_SIZE_MAX = 6;
+const clampSize = (n) => Math.max(2, Math.min(TEAM_SIZE_MAX, Math.round(Number(n) || 2)));
+
+/** Teams in fester Form. list ist leer, solange niemand Teams gebildet hat. */
+export function teamsOf(st) {
+  const t = (st && st.teams) || {};
+  return {
+    list: list(t.list).map((x) => ({ id: String(x.id), members: list(x.members) })).filter((x) => x.members.length),
+    fixed: !!t.fixed,
+    keep: t.keep !== false,
+    size: clampSize(t.size || 2),
+  };
+}
+export const teamOf = (st, uid) => teamsOf(st).list.find((t) => t.members.includes(uid)) || null;
+export const teamIndex = (st, id) => teamsOf(st).list.findIndex((t) => t.id === id);
+export const mates = (st, uid) => {
+  const t = teamOf(st, uid);
+  return t ? t.members.filter((u) => u !== uid) : [];
+};
+
+function withTeams(st, patch) {
+  return bump({ ...st, teams: { ...teamsOf(st), ...patch } });
+}
+
+/** Nächste freie Team-Kennung. */
+function nextTeamId(teams) {
+  let i = 1;
+  while (teams.some((t) => t.id === `t${i}`)) i++;
+  return `t${i}`;
+}
+
+/** Teams auslosen: möglichst gleich groß, etwa `size` Leute pro Team, mindestens zwei Teams. */
+export function rollTeams(st, { rng = Math.random, size = null } = {}) {
+  const t = teamsOf(st);
+  const sz = clampSize(size || t.size);
+  const ids = shuffle(list(st.order), rng);
+  const k = ids.length < 2 ? 1 : Math.max(2, Math.floor(ids.length / sz));
+  const teams = Array.from({ length: k }, (_, i) => ({ id: `t${i + 1}`, members: [] }));
+  ids.forEach((u, i) => teams[i % k].members.push(u));
+  return withTeams(st, { size: sz, list: teams.filter((x) => x.members.length) });
+}
+
+/** Teams mit der Spielerliste abgleichen: Gegangene raus, Neue ins kleinste Team, leere Teams weg. */
+function syncTeams(st) {
+  const t = teamsOf(st);
+  if (!t.list.length) return st;
+  const order = list(st.order);
+  let teams = t.list.map((x) => ({ ...x, members: x.members.filter((u) => order.includes(u)) })).filter((x) => x.members.length);
+  order.forEach((u) => {
+    if (teams.some((x) => x.members.includes(u))) return;
+    if (!teams.length) teams.push({ id: 't1', members: [] });
+    const smallest = teams.reduce((a, b) => (b.members.length < a.members.length ? b : a));
+    smallest.members.push(u);
+  });
+  if (JSON.stringify(teams) === JSON.stringify(t.list)) return st;
+  return { ...st, teams: { ...t, list: teams } };
+}
+
+/** Vor einer Team-Frage: vorhandene Teams nehmen (behalten oder fest) – sonst neu auslosen. */
+export function ensureTeams(st, { rng = Math.random } = {}) {
+  const t = teamsOf(st);
+  const order = list(st.order);
+  const covers = order.length && order.every((u) => t.list.some((x) => x.members.includes(u)));
+  if (t.list.length >= 2 && covers && (t.keep || t.fixed)) return st;
+  if (t.fixed && t.list.length) return bump(syncTeams(st));
+  return rollTeams(st, { rng });
+}
+
+export function setTeamOption(st, key, value) {
+  const t = teamsOf(st);
+  if (key === 'keep') return t.keep === !!value ? st : withTeams(st, { keep: !!value });
+  if (key === 'size') return t.size === clampSize(value) ? st : withTeams(st, { size: clampSize(value) });
+  return st;
+}
+
+/** Host schiebt eine Person in ein anderes Team (to = Team-Kennung oder 'new'). */
+export function moveToTeam(st, uid, to) {
+  const t = teamsOf(st);
+  if (!list(st.order).includes(uid)) return st;
+  let teams = t.list.map((x) => ({ ...x, members: x.members.filter((u) => u !== uid) }));
+  if (to === 'new') teams.push({ id: nextTeamId(t.list), members: [uid] });
+  else {
+    const target = teams.find((x) => x.id === to);
+    if (!target) return st;
+    target.members.push(uid);
+  }
+  teams = teams.filter((x) => x.members.length);
+  if (JSON.stringify(teams) === JSON.stringify(t.list)) return st;
+  return withTeams(st, { list: teams, keep: true }); // von Hand gebaute Teams nicht beim nächsten Mal neu losen
+}
+
+/** Zwei Personen tauschen ihre Teams. */
+export function swapTeams(st, a, b) {
+  const ta = teamOf(st, a);
+  const tb = teamOf(st, b);
+  if (!ta || !tb || ta.id === tb.id) return st;
+  const teams = teamsOf(st).list.map((x) => ({
+    ...x,
+    members: x.members.map((u) => (u === a ? b : u === b ? a : u)),
+  }));
+  return withTeams(st, { list: teams, keep: true });
+}
+
+/** Teams auflösen (alle wieder einzeln). */
+export function clearTeams(st) {
+  if (!teamsOf(st).list.length) return st;
+  return withTeams(st, { list: [], fixed: false });
+}
+
+/** Exakt aufteilen: Die Summe bleibt gleich (Rest geht an die Ersten). */
+export function splitEven(total, n) {
+  if (!(n > 0)) return [];
+  const base = Math.trunc(total / n);
+  let rest = total - base * n;
+  return Array.from({ length: n }, () => {
+    let v = base;
+    if (rest > 0) {
+      v++;
+      rest--;
+    } else if (rest < 0) {
+      v--;
+      rest++;
+    }
+    return v;
+  });
+}
+
+/**
+ * Feste Teams bilden oder auflösen. Feste Teams spielen als Einheit: Ihre Punkte sind die Summe der
+ * Einzelpunkte, und alles, was ein Mitglied holt, wird im Team aufgeteilt.
+ * Beim Auflösen: split 'even' verteilt die Teampunkte gleichmäßig, sonst behält jede Person ihren Teil.
+ */
+export function setFixedTeams(st, on, { split = 'earned', rng = Math.random } = {}) {
+  let s = st;
+  if (on) {
+    if (teamsOf(s).list.length < 2) s = rollTeams(s, { rng });
+    return teamsOf(s).fixed ? s : withTeams(s, { fixed: true });
+  }
+  const t = teamsOf(s);
+  if (!t.fixed) return s;
+  if (split === 'even') {
+    s = withHistory(s, 'Teampunkte gleich verteilt');
+    const scores = { ...(s.scores || {}) };
+    t.list.forEach((team) => {
+      const total = team.members.reduce((a, u) => a + (scores[u] || 0), 0);
+      splitEven(total, team.members.length).forEach((v, i) => (scores[team.members[i]] = v));
+    });
+    s = { ...s, scores };
+  }
+  return withTeams(s, { fixed: false });
+}
+
+/** Feste Teams: Punkte je Team (Summe der Mitglieder), sortiert mit Platz. */
+export function teamStandings(st) {
+  const scores = st.scores || {};
+  const rows = teamsOf(st).list.map((t) => ({ id: t.id, members: t.members, score: t.members.reduce((a, u) => a + (scores[u] || 0), 0) }));
+  rows.sort((a, b) => b.score - a.score);
+  let place = 0;
+  let last = null;
+  return rows.map((r, i) => {
+    if (r.score !== last) {
+      place = i + 1;
+      last = r.score;
+    }
+    return { ...r, place };
+  });
+}
+
+const stolenOf = (q, uid) => q.mode === 'turn' && (q.owner || q.picker) && uid !== (q.owner || q.picker);
+
+/**
+ * Punkte einer Auswertung je Person – für den Vorschlag und für judge.
+ * verdicts: { uid: true|false|null }, shares: { uid: 0–1 } (Rangliste/Stufen bei Schätzfragen).
+ * Team-Fragen: ein Ergebnis pro Team; jedes Mitglied bekommt es ganz – geteilt, wenn die Regel
+ * „Punkte im Team teilen“ an ist oder die Teams fest sind. Feste Teams: Auch Einzelpunkte werden im Team geteilt.
+ * Ergebnis: { deltas: { uid: n }, ok: { uid: bool } }.
+ */
+export function deltasFor(st, verdicts, { shares = {} } = {}) {
   const q = st.q;
-  if (!q || q.stage === 'closed' || q.stage === 'buzz') return st;
-  const stolenFor = (uid) => q.mode === 'turn' && (q.owner || q.picker) && uid !== (q.owner || q.picker);
-  const entries = Object.entries(verdicts || {}).filter(([uid, ok]) => ok === true || ok === false || uid in custom);
+  const deltas = {};
+  const ok = {};
+  const via = {}; // feste Teams: Anteil ohne eigene Antwort
+  if (!q) return { deltas, ok, via };
+  const t = teamsOf(st);
+  const split = t.fixed || !!(st.rules && st.rules.teamSplit);
+  if (q.team && t.list.length) {
+    const groups =
+      q.team === 'relay'
+        ? q.answering && (verdicts[q.answering] === true || verdicts[q.answering] === false)
+          ? [{ members: (teamOf(st, q.answering) || { members: [q.answering] }).members, share: verdicts[q.answering] ? 1 : 0, answered: [q.answering] }]
+          : []
+        : t.list.map((team) => {
+            const ms = team.members.filter((u) => list(st.order).includes(u) && !sitsOut(st, u));
+            const good = ms.filter((u) => verdicts[u] === true).length;
+            const share = !ms.length ? 0 : q.team === 'count' ? good / ms.length : good === ms.length ? 1 : 0;
+            return { members: ms, share, answered: ms };
+          });
+    groups.forEach((g) => {
+      if (!g.members.length) return;
+      const won = g.share > 0;
+      // Mit Hinweisen: Es zählt der kleinste Wert im Team (wer am meisten Hinweise gesehen hat).
+      const value = Math.min(...g.answered.map((u) => valueFor(q, u)));
+      const base = won ? Math.round(value * g.share) : scoreDelta(value, false, { rules: st.rules });
+      const parts = split ? splitEven(base, g.members.length) : g.members.map(() => base);
+      g.members.forEach((u, i) => {
+        deltas[u] = effectiveDelta(st, u, parts[i]);
+        ok[u] = won;
+      });
+    });
+    return { deltas, ok, via };
+  }
+  Object.entries(verdicts || {}).forEach(([uid, v]) => {
+    if (v !== true && v !== false) return;
+    const value = valueFor(q, uid);
+    const sh = shares[uid] != null ? Math.max(0, Math.min(1, Number(shares[uid]) || 0)) : 1;
+    deltas[uid] = effectiveDelta(st, uid, scoreDelta(v ? Math.round(value * sh) : value, v, { stolen: stolenOf(q, uid), rules: st.rules }));
+    ok[uid] = v;
+  });
+  if (t.fixed) {
+    // Feste Teams: Was ein Mitglied holt oder verliert, gehört dem ganzen Team.
+    t.list.forEach((team) => {
+      const hit = team.members.filter((u) => u in deltas);
+      if (!hit.length) return;
+      const total = hit.reduce((a, u) => a + deltas[u], 0);
+      const anyOk = hit.some((u) => ok[u]);
+      splitEven(total, team.members.length).forEach((v, i) => {
+        const u = team.members[i];
+        deltas[u] = v;
+        if (!(u in ok)) {
+          ok[u] = anyOk;
+          via[u] = true;
+        }
+      });
+    });
+  }
+  return { deltas, ok, via };
+}
+
+export function judge(st, verdicts, { now, custom = {}, window = 600, shares = {} } = {}) {
+  const q = st.q;
+  if (!q || q.stage === 'closed' || q.stage === 'buzz' || q.stage === 'relay') return st;
+  const calc = deltasFor(st, verdicts || {}, { shares });
+  const ids = [...new Set([...Object.keys(calc.deltas), ...Object.keys(custom)])];
   const results = list(q.results).slice();
   const tried = { ...(q.tried || {}) };
   let s = withHistory(st, '');
   const scores = { ...(s.scores || {}) };
   let winner = null;
-  entries.forEach(([uid, ok]) => {
-    const delta = uid in custom ? Math.round(Number(custom[uid]) || 0) : effectiveDelta(st, uid, scoreDelta(valueFor(q, uid), ok, { stolen: stolenFor(uid), rules: st.rules }));
-    scores[uid] = uid in custom ? (scores[uid] || 0) + delta : applyScore(scores[uid], delta, st.rules);
-    results.push({ uid, ok: ok === true, delta });
-    if (ok === true && !winner) winner = uid;
+  ids.forEach((uid) => {
+    const isCustom = uid in custom;
+    const delta = isCustom ? Math.round(Number(custom[uid]) || 0) : calc.deltas[uid];
+    const ok = isCustom ? (verdicts && verdicts[uid] === true) || (!(uid in calc.ok) && delta > 0) || !!calc.ok[uid] : !!calc.ok[uid];
+    scores[uid] = isCustom ? (scores[uid] || 0) + delta : applyScore(scores[uid], delta, st.rules);
+    const own = verdicts && verdicts[uid];
+    const hit = isCustom ? own === true || (own == null && delta > 0) : own === true && !(shares[uid] != null && shares[uid] < 1);
+    results.push({ uid, ok, delta, ...(hit ? { hit: true } : {}), ...(calc.via[uid] ? { via: true } : {}) });
+    if (ok && !winner && !calc.via[uid] && (q.team !== 'relay' || uid === q.answering)) winner = uid;
     tried[uid] = true;
   });
+  // Staffel: Liegt das Team daneben, ist das ganze Team bei dieser Frage raus.
+  if (q.team === 'relay' && q.answering) (teamOf(st, q.answering) || { members: [] }).members.forEach((u) => (tried[u] = true));
   const history = list(s.history);
   history[history.length - 1].label = `${q.cat} ${q.full != null ? q.full : q.value}`;
   history[history.length - 1].deltas = Object.fromEntries(results.slice(list(q.results).length).map((r) => [r.uid, r.delta]));
@@ -910,7 +1295,9 @@ export function judge(st, verdicts, { now, custom = {}, window = 600 } = {}) {
 export function closeQuestion(st, { now, winner = null }) {
   const q = st.q;
   if (!q) return st;
-  const used = { ...(st.used || {}), [q.tile || tileKey(q.b, q.c, q.r)]: { by: winner || null } };
+  const ok = [...new Set(list(q.results).filter((r) => r.hit).map((r) => r.uid))];
+  // done: Ohne Gewinner wäre der Eintrag sonst leer – und leere Einträge lässt die Datenbank weg (Feld wieder offen).
+  const used = { ...(st.used || {}), [q.tile || tileKey(q.b, q.c, q.r)]: { done: true, ...(winner ? { by: winner } : {}), ...(ok.length ? { ok } : {}) } };
   // Joker gelten genau für eine Frage – danach ist ihre Wirkung vorbei.
   return bump({ ...st, used, fx: {}, q: { ...q, stage: 'closed', winner: winner || null, answering: null, deadline: null, closedAt: now } });
 }
@@ -925,11 +1312,15 @@ export function swapQuestion(st, uid) {
 /** Timer der Frage ändern: +Sekunden, anhalten oder neu starten. */
 export function changeDeadline(st, { now, op, seconds = 10 }) {
   const q = st.q;
-  if (!q || (q.stage !== 'answer' && q.stage !== 'all')) return st;
+  if (!q || !['answer', 'all', 'buzz'].includes(q.stage)) return st;
+  // Beim Buzzer läuft die Zeit erst, wenn er offen ist.
+  const from = q.stage === 'buzz' && q.buzz ? Math.max(now, q.buzz.openAt || now) : now;
   let deadline = q.deadline;
-  if (op === 'add') deadline = Math.max(deadline || now, now) + seconds * 1000;
+  const sec = Math.max(-600, Math.min(600, Number(seconds) || 0));
+  if (op === 'add') deadline = deadline ? Math.max(now + 1000, deadline + sec * 1000) : sec > 0 ? from + sec * 1000 : null;
+  else if (op === 'set') deadline = sec > 0 ? from + sec * 1000 : null;
   else if (op === 'stop') deadline = null;
-  else if (op === 'restart') deadline = now + ((q.time || st.rules.answerTime || 30) * 1000);
+  else if (op === 'restart') deadline = from + ((q.time || st.rules.answerTime || 30) * 1000);
   if (deadline === q.deadline) return st;
   return bump({ ...st, q: { ...q, deadline } });
 }
@@ -1200,6 +1591,13 @@ export function useJoker(st, uid, input, { now }) {
   const reject = (why) => bump({ ...s, jrej: { ...(st.jrej || {}), [uid]: { id, why } } });
   const type = input.type;
   const target = typeof input.target === 'string' ? input.target : null;
+  // Derselbe Kanal trägt auch die Staffel-Wahl und die Duell-Herausforderung.
+  if (type === 'relay') {
+    if (input.key && (!st.q || input.key !== st.q.key)) return bump(s);
+    const n = relayPick(s, uid, target, { now });
+    return n === s ? bump(s) : n;
+  }
+  if (type === 'duel') return challenge(st, uid, { id, target, stake: input.stake, now });
 
   if (jokerModeOf(st) === 'board') {
     if (input.cancel) {
@@ -1311,4 +1709,314 @@ export function hostReturnJoker(st, { now }) {
     s = { ...s, fx, q: { ...s.q, joker: null } };
   }
   return bump(logJoker(s, { id: `host-back-${now}`, type: a.type, uid: a.uid, target: a.target || null, at: now, back: 'host' }));
+}
+
+
+// ---------- Buzzer-Staffel ----------
+
+export const RELAY_MS = 12000; // so lange hat die buzzernde Person, ein Teammitglied zu wählen
+
+/** Wer gebuzzert hat, wählt, wer aus dem Team antwortet (force: Host oder Zeit um). */
+export function relayPick(st, uid, target, { now, force = false }) {
+  const q = st.q;
+  if (!q || q.stage !== 'relay' || !q.relay) return st;
+  if (!force && uid !== q.relay.presser) return st;
+  if (!list(q.relay.options).includes(target)) return st;
+  return bump({
+    ...st,
+    q: { ...q, stage: 'answer', answering: target, attempt: q.attempt + 1, deadline: answerMs(st) ? now + answerMs(st) : null, relay: { ...q.relay, to: target } },
+  });
+}
+
+// ---------- Versteckte Joker hinter Fragen ----------
+
+export const DUEL_NAME = 'Duell-Joker';
+export const PRIZE_TYPES = [...JOKER_IDS, 'duel'];
+export const prizeName = (type) => (type === 'duel' ? DUEL_NAME : JOKERS[type] ? `Joker „${JOKERS[type].name}“` : 'Joker');
+
+/**
+ * Nach dem Schließen: Wer bei dieser Frage am meisten Punkte geholt hat, bekommt den versteckten Joker
+ * (bei Gleichstand alle mit diesem Wert). Hat niemand Punkte geholt, ist er weg.
+ */
+export function awardPrize(st, type) {
+  const q = st.q;
+  if (!q || q.stage !== 'closed' || q.prize || !PRIZE_TYPES.includes(type)) return st;
+  // Wieder geöffnetes Feld: Der Joker wurde hier schon vergeben – nicht noch einmal.
+  if (st.prized && st.prized[q.tile]) return bump({ ...st, q: { ...q, prize: { type, to: [], again: true } } });
+  // Nur wer selbst (bzw. als Team) richtig lag – nicht, wer bei festen Teams nur mitverdient hat.
+  const res = list(q.results).filter((r) => r.ok && !r.via && r.delta > 0);
+  const best = Math.max(0, ...res.map((r) => r.delta));
+  const to = best > 0 ? [...new Set(res.filter((r) => r.delta === best).map((r) => r.uid))].filter((u) => list(st.order).includes(u)) : [];
+  let s = st;
+  to.forEach((u) => {
+    s = type === 'duel' ? giveDuel(s, u, 1) : giveJoker(s, u, type, 1);
+  });
+  // Gemerkt wird nur, wenn ihn jemand bekommen hat – sonst liegt er beim Wiederöffnen noch da.
+  return bump({ ...s, ...(to.length ? { prized: { ...(s.prized || {}), [q.tile]: true } } : {}), q: { ...s.q, prize: { type, to } } });
+}
+
+// ---------- Duell-Joker ----------
+
+export const duelsLeft = (st, uid) => Math.max(0, Number(((st && st.duelJ) || {})[uid]) || 0);
+export const duelHolders = (st) => list(st.order).filter((u) => duelsLeft(st, u) > 0);
+
+export function giveDuel(st, uid, delta) {
+  if (!list(st.order).includes(uid)) return st;
+  const v = clampCount(duelsLeft(st, uid) + delta);
+  if (v === duelsLeft(st, uid)) return st;
+  return bump({ ...st, duelJ: { ...(st.duelJ || {}), [uid]: v } });
+}
+
+/** Warum diese Herausforderung nicht geht – leer, wenn sie geht. */
+export function challengeBlocked(st, uid, target, stake) {
+  if (st.phase !== 'duel') return 'Duelle gibt es am Spielende.';
+  if (!(duelsLeft(st, uid) > 0)) return 'Du hast keinen Duell-Joker.';
+  if (st.duel) return 'Gerade läuft schon ein Duell.';
+  if (!target || target === uid || !list(st.order).includes(target)) return 'Wähl aus, wen du herausforderst.';
+  const max = (st.scores || {})[uid] || 0;
+  if (max < 1) return 'Du hast keine Punkte, die du setzen kannst.';
+  const n = Math.round(Number(stake));
+  if (!(n >= 1)) return 'Setz mindestens 1 Punkt.';
+  if (n > max) return `Du kannst höchstens ${max} Punkte setzen.`;
+  return '';
+}
+
+/**
+ * Herausforderung (vom Gerät der Person über den Joker-Kanal: { id, type: 'duel', target, stake }
+ * oder vom Host). Der Duell-Joker ist damit verbraucht.
+ */
+export function challenge(st, uid, { id, target, stake, now, byHost = false }) {
+  let s = st;
+  if (!byHost) {
+    if (!id || (st.jseen && st.jseen[uid] === id)) return st;
+    s = { ...st, jseen: { ...(st.jseen || {}), [uid]: id } };
+  }
+  const why = challengeBlocked(s, uid, target, stake);
+  if (why) return byHost ? st : bump({ ...s, jrej: { ...(st.jrej || {}), [uid]: { id, why } } });
+  s = { ...s, duelJ: { ...(s.duelJ || {}), [uid]: duelsLeft(s, uid) - 1 } };
+  return bump({ ...s, duel: { id: id || `host-${now}`, a: uid, b: target, stake: Math.round(Number(stake)), stage: 'setup', at: now } });
+}
+
+/** Host bricht das Duell vor dem Ergebnis ab: Der Joker geht zurück. */
+export function cancelDuel(st) {
+  const d = st.duel;
+  if (!d || d.stage === 'done') return st;
+  return bump({ ...st, duel: null, duelJ: { ...(st.duelJ || {}), [d.a]: duelsLeft(st, d.a) + 1 } });
+}
+
+const duelOther = (d, uid) => (uid === d.a ? d.b : d.a);
+
+/** Aufzählung starten: item = Nummer im Quiz, total = Anzahl Einträge, seconds = Zeit pro Zug. */
+export function startDuelList(st, { item, title, total, seconds = 10, first = null, now }) {
+  const d = st.duel;
+  if (!d || d.stage === 'done') return st;
+  const sec = Math.max(3, Math.min(120, Math.round(Number(seconds) || 10)));
+  const turn = first === d.a || first === d.b ? first : (d.list && d.list.turn) || d.a;
+  return bump({
+    ...st,
+    duel: { ...d, stage: 'list', question: null, solution: null, given: null, shown: null, revealed: false, list: { item, title: String(title || '').slice(0, 300), total: Math.max(0, Number(total) || 0), seconds: sec, shown: [], turn, deadline: now + sec * 1000, paused: null } },
+  });
+}
+
+/** Host deckt einen genannten Eintrag auf: Er erscheint bei allen, die andere Person ist dran, die Zeit läuft neu. */
+export function revealDuelItem(st, { i, text, now }) {
+  const d = st.duel;
+  const l = d && d.list;
+  if (!l || (d.stage !== 'list' && d.stage !== 'timeup') || list(l.shown).some((x) => x.i === i)) return st;
+  const shown = [...list(l.shown), { i, text: String(text || '').slice(0, 120), by: l.turn }];
+  const done = shown.length >= l.total;
+  return bump({
+    ...st,
+    duel: { ...d, stage: 'list', loser: null, list: { ...l, shown, turn: duelOther(d, l.turn), deadline: done ? null : now + l.seconds * 1000, paused: null, done } },
+  });
+}
+
+/** Timer im Duell: pause, resume, add (±Sekunden), set (Sekunden pro Zug), turn (wer dran ist). */
+export function duelControl(st, { op, seconds = 5, uid = null, now }) {
+  const d = st.duel;
+  const l = d && d.list;
+  if (!l || (d.stage !== 'list' && d.stage !== 'timeup')) return st;
+  let next = { ...l };
+  let stage = d.stage;
+  if (op === 'pause' && l.deadline) next = { ...l, deadline: null, paused: Math.max(0, l.deadline - now) };
+  else if (op === 'resume') {
+    next = { ...l, deadline: now + (l.paused != null ? l.paused : l.seconds * 1000), paused: null };
+    stage = 'list';
+  } else if (op === 'add') {
+    const ms = (Number(seconds) || 0) * 1000;
+    if (l.deadline) next = { ...l, deadline: Math.max(now + 1000, l.deadline + ms) };
+    else if (l.paused != null) next = { ...l, paused: Math.max(1000, l.paused + ms) };
+    else if (ms > 0) {
+      next = { ...l, deadline: now + ms };
+      stage = 'list';
+    }
+  } else if (op === 'set') next = { ...l, seconds: Math.max(3, Math.min(120, Math.round(Number(seconds) || 10))) };
+  else if (op === 'turn' && (uid === d.a || uid === d.b)) {
+    // Pausiert bleibt pausiert (mit voller Zeit), sonst läuft die Zeit für die gewählte Person neu.
+    next = l.paused != null ? { ...l, turn: uid, paused: l.seconds * 1000 } : { ...l, turn: uid, deadline: l.done ? null : now + l.seconds * 1000 };
+    stage = 'list';
+  }
+  else return st;
+  if (JSON.stringify(next) === JSON.stringify(l) && stage === d.stage) return st;
+  return bump({ ...st, duel: { ...d, stage, list: next, ...(stage === 'list' ? { loser: null } : {}) } });
+}
+
+/** Zeit um im Duell: Wer dran war, hätte verloren – der Host bestätigt oder gibt Zeit nach. */
+export function duelTimeUp(st, { now }) {
+  const d = st.duel;
+  const l = d && d.list;
+  if (!l || d.stage !== 'list' || !l.deadline || now < l.deadline) return st;
+  return bump({ ...st, duel: { ...d, stage: 'timeup', loser: l.turn, list: { ...l, deadline: null, paused: null } } });
+}
+
+/** Duell mit einer normalen Frage: nur der öffentliche Teil (ohne Lösung). */
+export function startDuelQuestion(st, { item, question, now }) {
+  const d = st.duel;
+  if (!d || d.stage === 'done' || !question) return st;
+  const type = QTYPES.includes(question.type) ? question.type : 'text';
+  const pub = {
+    item,
+    type,
+    text: String(question.question || '').slice(0, 600),
+    options: type === 'choice' ? list(question.options).map(String).filter((o) => o.trim()) : null,
+    unit: type === 'estimate' ? String(question.unit || '') : null,
+    at: now,
+  };
+  return bump({ ...st, duel: { ...d, stage: 'question', list: null, question: pub, solution: null, given: null, shown: null, revealed: false } });
+}
+
+/** Kennung der laufenden Duell-Frage – Antworten mit einer anderen Kennung zählen nicht. */
+export const duelKey = (d) => (d && d.question ? `d:${Number(d.question.at || 0).toString(36)}:${d.question.item}` : null); // kurz: Eingaben dürfen höchstens 40 Zeichen Kennung haben
+
+/** Eine Person im Duell hat abgegeben (im Spielstand nur der Merker, die Antwort sieht erst der Host). */
+export function duelAnswered(st, uid, answer) {
+  const d = st.duel;
+  if (!d || d.stage !== 'question' || d.revealed || (uid !== d.a && uid !== d.b)) return st;
+  if (!answer || answer.key !== duelKey(d) || (d.given && d.given[uid])) return st;
+  return bump({ ...st, duel: { ...d, given: { ...(d.given || {}), [uid]: true } } });
+}
+
+/** Host löst auf: Beide Antworten und die Lösung sind für alle sichtbar. */
+export function duelReveal(st, { answers = {}, solution = '' }) {
+  const d = st.duel;
+  if (!d || !d.question) return st;
+  const shown = {};
+  [d.a, d.b].forEach((u) => (shown[u] = answers[u] ? givenOf(d.question, answers[u]) : null));
+  // revealed: eigener Merker – ein leeres shown-Objekt würde die Datenbank weglassen
+  return bump({ ...st, duel: { ...d, revealed: true, shown, solution: String(solution || '') } });
+}
+
+/** Vorschlag, wer das Duell mit dieser Frage gewinnt (null = Host entscheidet, z. B. beide richtig). */
+export function duelSuggest(st, question, answers = {}) {
+  const d = st.duel;
+  if (!d || !d.question || !question) return null;
+  const g = (u) => (answers[u] ? givenOf(d.question, answers[u]) : null);
+  const ga = g(d.a);
+  const gb = g(d.b);
+  if (d.question.type === 'estimate') {
+    const t = Number(question.number);
+    const da = ga && Number.isFinite(ga.num) ? Math.abs(ga.num - t) : Infinity;
+    const db = gb && Number.isFinite(gb.num) ? Math.abs(gb.num - t) : Infinity;
+    return da === db ? null : da < db ? d.a : d.b;
+  }
+  const oa = !!(ga && autoVerdict(question, ga).ok);
+  const ob = !!(gb && autoVerdict(question, gb).ok);
+  return oa === ob ? null : oa ? d.a : d.b;
+}
+
+/** Ergebnis: Wer gewinnt, bekommt den Einsatz – die andere Person verliert ihn. */
+export function finishDuel(st, { winner, now }) {
+  const d = st.duel;
+  if (!d || d.stage === 'done' || (winner !== d.a && winner !== d.b)) return st;
+  const loser = duelOther(d, winner);
+  let s = withHistory(st, `Duell ${d.stake}`);
+  const scores = { ...(s.scores || {}) };
+  // Wer gewinnt, nimmt den Einsatz der anderen Person ab – höchstens so viel, wie sie hat (außer mit Minuspunkten).
+  const before = scores[loser] || 0;
+  scores[loser] = applyScore(before, -d.stake, st.rules);
+  const lost = before - scores[loser];
+  scores[winner] = (scores[winner] || 0) + lost;
+  return bump({ ...s, scores, duel: { ...d, stage: 'done', winner, loser, lost, endedAt: now, list: d.list ? { ...d.list, deadline: null, paused: null } : null } });
+}
+
+/** Nach dem Ergebnis: zurück zur Duell-Übersicht. */
+export function closeDuel(st) {
+  if (!st.duel || st.duel.stage !== 'done') return st;
+  return bump({ ...st, duel: null, duelLog: [...list(st.duelLog), { a: st.duel.a, b: st.duel.b, stake: st.duel.stake, winner: st.duel.winner }].slice(-20) });
+}
+
+/** Duelle beenden (übrige Duell-Joker verfallen) und den Endstand zeigen. */
+export function finishDuels(st, { now }) {
+  if (st.phase !== 'duel' || (st.duel && st.duel.stage !== 'done')) return st;
+  const s = st.duel ? closeDuel(st) : st;
+  return bump({ ...s, phase: 'end', endedAt: now });
+}
+
+// ---------- Endspurt ----------
+
+/** Wie viele Fragen auf dem Board noch offen sind. */
+export function openLeft(st, b = st.board) {
+  const board = st.boards && st.boards[b];
+  if (!board) return 0;
+  let n = 0;
+  board.cats.forEach((c, ci) => c.values.forEach((_, ri) => c.filled[ri] && !(st.used && st.used[tileKey(b, ci, ri)]) && n++));
+  return n;
+}
+
+/** Endspurt aktiv? Ab der eingestellten Zahl offener Fragen zählen die restlichen mehr. */
+export function finalActive(st, b = st.board) {
+  const n = Number(st.rules && st.rules.finalN) || 0;
+  const left = openLeft(st, b);
+  return n > 0 && left > 0 && left <= n;
+}
+
+export function finalValue(st, base) {
+  const r = st.rules || {};
+  const amount = Number(r.finalAmount) || 0;
+  if (r.finalKind === 'plus') return base + Math.max(0, Math.round(amount));
+  return Math.round(base * Math.max(1, amount || 2));
+}
+
+export function finalText(st) {
+  const r = st.rules || {};
+  return r.finalKind === 'plus' ? `+${Math.round(Number(r.finalAmount) || 0)} Punkte` : `×${Number(r.finalAmount) || 2}`;
+}
+
+// ---------- Königin/König der Kategorie ----------
+
+/** Für jede fertig gespielte Kategorie: wer dort die meisten Fragen geholt hat (eindeutig, mindestens eine). */
+export function kingsOf(st) {
+  const out = [];
+  (st.boards || []).forEach((board, b) =>
+    board.cats.forEach((cat, c) => {
+      const tiles = cat.values.map((_, r) => r).filter((r) => cat.filled[r]);
+      if (!tiles.length || !tiles.every((r) => st.used && st.used[tileKey(b, c, r)])) return;
+      const count = {};
+      tiles.forEach((r) => list(st.used[tileKey(b, c, r)].ok).forEach((u) => (count[u] = (count[u] || 0) + 1)));
+      const best = Math.max(0, ...Object.values(count));
+      const top = Object.keys(count).filter((u) => count[u] === best);
+      if (best >= 1 && top.length === 1) out.push({ b, c, cat: cat.name, uid: top[0], count: best });
+    })
+  );
+  return out;
+}
+
+/** Am Spielende: Bonus für jede Königin/jeden König (wird beim Weiterspielen wieder abgezogen). */
+function payKings(st) {
+  const bonus = Math.round(Number(st.rules && st.rules.kingBonus) || 0);
+  if (!(bonus > 0) || list(st.kingPaid).length) return st;
+  const kings = kingsOf(st).filter((k) => list(st.order).includes(k.uid));
+  if (!kings.length) return st;
+  let s = withHistory(st, 'Königsbonus');
+  const scores = { ...(s.scores || {}) };
+  kings.forEach((k) => (scores[k.uid] = (scores[k.uid] || 0) + bonus));
+  return { ...s, scores, kingPaid: kings.map((k) => ({ uid: k.uid, b: k.b, c: k.c, cat: k.cat, bonus })) };
+}
+
+function refundKings(st) {
+  const paid = list(st.kingPaid);
+  if (!paid.length) return st;
+  const scores = { ...(st.scores || {}) };
+  paid.forEach((k) => (scores[k.uid] = (scores[k.uid] || 0) - k.bonus));
+  return { ...st, scores, kingPaid: null };
 }

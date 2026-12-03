@@ -6,6 +6,7 @@ import * as Q from './logic.js';
 import {
   listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, importQuiz, exportQuiz, stats, fileName, addSample,
   blankQuestion, blankBoard, questionIssues, normalizeMedia, parseTolerance, cleanupFiles, LIMITS,
+  blankDuels, blankDuelList, blankDuelQuestion,
 } from './library.js';
 import { prepareFile, putFile, previewHTML, parseTime, fmtTime, fmtSize, linkKind, youtubeStart, isHttps, KIND_LABEL } from './media.js';
 
@@ -132,6 +133,8 @@ function cellHTML(q, ci, r) {
     q.time ? `<span class="ebadge">${ICON.timer}${q.time} s</span>` : '',
     mediaIcon ? `<span class="ebadge" title="${esc(KIND_LABEL[q.media.kind] || '')}">${mediaIcon}</span>` : '',
     (q.hints || []).length ? `<span class="ebadge" title="${q.hints.length} ${q.hints.length === 1 ? 'Hinweis' : 'Hinweise'}">${ICON.bulb}${q.hints.length}</span>` : '',
+    Q.isTeamKind(q.team) ? `<span class="ebadge team" title="Team-Frage: ${esc(Q.TEAM_SHORT[q.team])}">${ICON.team}</span>` : q.team === 'off' ? '<span class="ebadge" title="Einzeln, obwohl Kategorie oder Board Teams hat">einzeln</span>' : '',
+    q.prize ? `<span class="ebadge prize" title="Versteckt: ${esc(Q.prizeName(q.prize))}">${q.prize === 'duel' ? ICON.duel : ICON.gift}</span>` : '',
   ].join('');
   return `<button class="ecell${text ? ' filled' : ''}${issues.length ? ' warn' : ''}" data-action="quiz:e-question" data-c="${ci}" data-r="${r}"
       aria-label="${esc(`Frage ${r + 1}, ${text ? text.slice(0, 60) : 'leer'}${issues.length ? '. Fehlt: ' + issues.join(', ') : ''}`)}">
@@ -151,6 +154,7 @@ function editorGrid(quiz) {
     board.categories
       .map(
         (c, ci) => `<div class="ecat"><input data-e="cat" data-c="${ci}" value="${esc(c.name)}" maxlength="40" aria-label="Name der Kategorie ${ci + 1}">
+        ${Q.isTeamKind(c.team) ? `<span class="ecat-team" title="Team-Kategorie: ${esc(Q.TEAM_SHORT[c.team])}">${ICON.team}</span>` : ''}
         <button class="icon-btn small" data-action="quiz:e-cat-menu" data-c="${ci}" aria-label="Kategorie ${ci + 1} verschieben oder entfernen">${ICON.dots}</button></div>`
       )
       .join('');
@@ -184,6 +188,10 @@ export function renderEditor(el = editorEl()) {
   const bt = slot(el, 'board-title');
   if (document.activeElement !== bt) bt.value = board.title;
   slot(el, 'mult').value = String(board.multiplier || 1);
+  slot(el, 'board-team').value = Q.isTeamKind(board.team) ? board.team : '';
+  slot(el, 'fixed-teams').checked = !!board.fixedTeams;
+  const nd = (quiz.duels && (quiz.duels.lists || []).length + (quiz.duels.questions || []).length) || 0;
+  slot(el, 'duel-count').textContent = nd ? String(nd) : '';
   slot(el, 'ncats').textContent = String(board.categories.length);
   slot(el, 'nrows').textContent = String(rowsOf(board));
   const active = document.activeElement;
@@ -209,6 +217,7 @@ screens['quiz:editor'] = {
         <label class="field grow"><span>Titel des Quiz</span><input data-e="title" maxlength="80" value="${esc(quiz.title)}"></label>
         <label class="field"><span>Wer antwortet, wenn bei einer Frage nichts anderes steht</span>
           <select data-e="defaultMode">${Q.MODES.map((m) => `<option value="${m}" ${quiz.defaultMode === m ? 'selected' : ''}>${Q.MODE_LABEL[m]}</option>`).join('')}</select></label>
+        <button class="btn secondary" data-action="quiz:e-duels">${ICON.duel} Duelle <span class="count-pill" data-slot="duel-count"></span></button>
       </div>
       <div class="board-tabs" data-slot="tabs"></div>
       <div class="ed-boardbar">
@@ -224,6 +233,11 @@ screens['quiz:editor'] = {
           <button class="icon-btn small" data-action="quiz:e-rows" data-d="1" aria-label="Eine Frage pro Kategorie mehr">${ICON.plus}</button></div></div>
         <button class="btn ghost" data-action="quiz:e-board-menu">${ICON.dots} Board</button>
       </div>
+      <div class="ed-teambar">
+        <label class="field"><span>Team-Fragen auf diesem Board</span><select data-e="boardTeam" data-slot="board-team">
+          <option value="">Keine – jede Frage einzeln</option>${Object.entries(Q.TEAM_SHORT).map(([k, l]) => `<option value="${k}">Alle Fragen: ${esc(l)}</option>`).join('')}</select></label>
+        <label class="check-row"><input type="checkbox" data-e="fixedTeams" data-slot="fixed-teams"> Board als Teamspiel: feste Teams, Punkte zählen fürs Team</label>
+      </div>
       <div class="egrid-wrap" data-slot="grid"></div>
       <p class="hint"><span data-slot="saved">Änderungen werden automatisch gespeichert.</span> Tipp auf ein Feld, um die Frage zu bearbeiten. Die Zahl links gilt für die ganze Zeile.</p>
     </main>`;
@@ -236,6 +250,8 @@ screens['quiz:editor'] = {
       if (t.dataset.e === 'defaultMode') q.defaultMode = t.value;
       if (t.dataset.e === 'boardTitle') board.title = t.value.slice(0, 60);
       if (t.dataset.e === 'mult') board.multiplier = Number(t.value) || 1;
+      if (t.dataset.e === 'boardTeam') board.team = Q.isTeamKind(t.value) ? t.value : '';
+      if (t.dataset.e === 'fixedTeams') board.fixedTeams = !!t.checked;
       if (t.dataset.e === 'cat') board.categories[Number(t.dataset.c)].name = t.value.slice(0, 40);
       if (t.dataset.e === 'rowval') {
         const v = Math.min(LIMITS.value, Math.round(Number(t.value)));
@@ -247,7 +263,7 @@ screens['quiz:editor'] = {
       E.saveTimer = setTimeout(() => {
         save(q);
         if (['boardTitle', 'mult'].includes(t.dataset.e)) setHTML(slot(el, 'tabs'), editorTabs(q));
-        if (t.dataset.e === 'rowval') renderEditor(el);
+        if (['rowval', 'boardTeam'].includes(t.dataset.e)) renderEditor(el);
       }, 350);
     });
     el.addEventListener('change', (e) => e.target.dataset.e && e.target.dataset.e !== 'rowval' && e.target.dispatchEvent(new Event('input', { bubbles: true })));
@@ -294,6 +310,9 @@ function finalize(D) {
     .filter((h) => h.text || h.media)
     .slice(0, LIMITS.hints);
   q.hintCost = Math.max(0, Math.min(LIMITS.value, Math.round(Number(q.hintCost) || 0)));
+  q.team = Q.isTeamKind(q.team) || q.team === 'off' ? q.team : '';
+  q.prize = Q.PRIZE_TYPES.includes(q.prize) ? q.prize : '';
+  q.tiers = q.type === 'estimate' && q.scoring === 'tiers' ? Q.normalizeTiers(q.tiers) : null;
   delete q.numberText;
   delete q.image;
   return q;
@@ -334,6 +353,26 @@ function hintsPartHTML(D) {
     }`;
 }
 
+/** Stufen bei Schätzfragen: bis wie weit daneben wie viel Prozent der Punkte. */
+function tiersPartHTML(D) {
+  const t = D.tiers && Array.isArray(D.tiers.steps) ? D.tiers : Q.normalizeTiers(null);
+  const pct = t.mode !== 'abs';
+  const unit = pct ? '%' : esc(D.unit || '');
+  return `<fieldset class="stack-tight tier-edit"><legend class="field-label">Stufen – je näher, desto mehr Punkte</legend>
+    <div class="segmented" role="radiogroup" aria-label="Abstand messen in">
+      <button type="button" class="seg${pct ? ' on' : ''}" data-sa="tiermode" data-mode="pct" aria-pressed="${pct}">in Prozent</button>
+      <button type="button" class="seg${!pct ? ' on' : ''}" data-sa="tiermode" data-mode="abs" aria-pressed="${!pct}">als Zahl</button></div>
+    <ol class="tier-list">${t.steps
+      .map(
+        (x, i) => `<li><span>bis</span><input name="tierD${i}" inputmode="decimal" value="${Number.isFinite(Number(x.d)) && x.d !== '' && x.d != null ? esc(String(x.d).replace('.', ',')) : ''}" aria-label="Stufe ${i + 1}: höchstens so weit daneben"><span>${unit} daneben:</span>
+        <input name="tierP${i}" inputmode="numeric" value="${Number.isFinite(Number(x.p)) && x.p !== '' && x.p != null ? esc(String(x.p)) : ''}" aria-label="Stufe ${i + 1}: Prozent der Punkte"><span>% der Punkte</span>
+        ${t.steps.length > 1 ? `<button type="button" class="icon-btn small" data-sa="tier-del" data-i="${i}" aria-label="Stufe ${i + 1} entfernen">${ICON.minus}</button>` : ''}</li>`
+      )
+      .join('')}</ol>
+    ${t.steps.length < 6 ? `<button type="button" class="btn ghost" data-sa="tier-add">${ICON.plus} Stufe</button>` : ''}
+    <p class="hint">Weiter daneben als die letzte Stufe gibt 0 Punkte.</p></fieldset>`;
+}
+
 function answerPartHTML(D) {
   if (D.type === 'choice') {
     const opts = D.options || [];
@@ -371,11 +410,16 @@ function answerPartHTML(D) {
         </div>
         <p class="tol-preview" data-tol-preview aria-live="polite"></p>
       </div>
-      <label class="field"><span>Wenn alle gleichzeitig schätzen (Modus „Alle“)</span>
+      <label class="field"><span>Wertung</span>
         <select name="scoring">${Object.entries(Q.EST_SCORING)
           .map(([k, l]) => `<option value="${k}" ${D.scoring === k ? 'selected' : ''}>${l}</option>`)
           .join('')}</select></label>
-      <p class="hint">Antwortet nur eine Person, zählt der Fehlerbereich. Bei „Alle“ entscheidet die Auswahl darüber. Du kannst jeden Vorschlag im Spiel noch ändern.</p>`;
+      ${D.scoring === 'tiers' ? tiersPartHTML(D) : ''}
+      <p class="hint">${
+        D.scoring === 'tiers'
+          ? 'Die Stufen gelten immer – auch wenn nur eine Person antwortet. Der Fehlerbereich oben wird dann nicht gebraucht.'
+          : 'Antwortet nur eine Person, zählt der Fehlerbereich. Bei „Alle“ entscheidet die Wertung.'
+      } Du kannst jeden Vorschlag im Spiel noch ändern.</p>`;
   }
   return `<label class="field"><span>Antwort</span><input name="answer" maxlength="300" value="${esc(D.answer || '')}"></label>
     <label class="field"><span>Auch richtig (mit Komma trennen)</span><input name="accept" maxlength="400" value="${esc(Array.isArray(D.accept) ? D.accept.join(', ') : String(D.accept || ''))}" placeholder="z. B. andere Schreibweise, Spitzname"></label>
@@ -426,6 +470,8 @@ function openQuestionEditor(api, c, r) {
   let discard = false;
   let goNext = false;
   const modeLabel = (m) => (m ? Q.MODE_LABEL[m] : `Standard (${Q.MODE_LABEL[quiz.defaultMode] || 'Reihum'})`);
+  const inherit = Q.isTeamKind(cat.team) ? ['der Kategorie', cat.team] : Q.isTeamKind(board.team) ? ['des Boards', board.team] : null;
+  const teamNow = () => (D.team === 'off' ? null : Q.isTeamKind(D.team) ? D.team : inherit ? inherit[1] : null);
 
   const sheet = openSheet({
     title: `${cat.name || 'Kategorie'} – Frage ${r + 1}`,
@@ -439,6 +485,19 @@ function openQuestionEditor(api, c, r) {
         <label class="field small"><span>Timer</span><select name="time">${TIMES.map((t) => `<option value="${t}" ${Number(D.time) === t ? 'selected' : ''}>${t ? `${t} s` : 'Aus'}</option>`).join('')}</select></label>
       </div>
       <p class="hint" data-mode-help></p>
+      <details class="qform-section"${D.team || D.prize || inherit ? ' open' : ''}><summary class="qform-sub">Team-Frage und versteckter Joker</summary>
+        <div class="stack-tight">
+          <label class="field"><span>Team-Frage</span><select name="team">
+            <option value="">${inherit ? `Wie Einstellung ${inherit[0]}: ${esc(Q.TEAM_SHORT[inherit[1]])}` : 'Nein – jede Person für sich'}</option>
+            ${inherit ? `<option value="off" ${D.team === 'off' ? 'selected' : ''}>Nein – hier jede Person für sich</option>` : ''}
+            ${Object.entries(Q.TEAM_SHORT).map(([k, l]) => `<option value="${k}" ${D.team === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+          <p class="hint" data-team-help></p>
+          <label class="field"><span>Versteckter Joker hinter dieser Frage</span><select name="prize">
+            <option value="">Keiner</option>
+            ${Q.JOKER_IDS.map((j) => `<option value="${j}" ${D.prize === j ? 'selected' : ''}>Joker „${esc(Q.JOKERS[j].name)}“</option>`).join('')}
+            <option value="duel" ${D.prize === 'duel' ? 'selected' : ''}>Duell-Joker (gibt es nur hier)</option></select></label>
+          <p class="hint">Niemand sieht vorher, dass hier ein Joker liegt. Wer die Frage richtig beantwortet, bekommt ihn. Liegen mehrere richtig, bekommen ihn alle mit den meisten Punkten.</p>
+        </div></details>
       <div class="segmented qtype" role="radiogroup" aria-label="Art der Frage">${Q.QTYPES.map(
         (t) => `<button type="button" class="seg${D.type === t ? ' on' : ''}" data-sa="type" data-type="${t}" aria-pressed="${D.type === t}">${Q.QTYPE_LABEL[t]}</button>`
       ).join('')}</div>
@@ -480,6 +539,22 @@ function openQuestionEditor(api, c, r) {
       if (action === 'opt-del' && D.options.length > 2) {
         D.options.pop();
         if (Number(D.correct) >= D.options.length) D.correct = 0;
+        renderAnswer();
+      }
+      if (action === 'tiermode') {
+        D.tiers = { ...(D.tiers || Q.normalizeTiers(null)), mode: btn.dataset.mode === 'abs' ? 'abs' : 'pct' };
+        renderAnswer();
+      }
+      if (action === 'tier-add') {
+        const t = D.tiers || Q.normalizeTiers(null);
+        const last = t.steps[t.steps.length - 1] || { d: 0, p: 100 };
+        const d = Number(String(last.d).replace(',', '.')) || 0;
+        D.tiers = { ...t, steps: [...t.steps, { d: d ? d * 2 : 10, p: Math.max(5, Math.round((Number(last.p) || 20) / 2)) }] };
+        renderAnswer();
+      }
+      if (action === 'tier-del') {
+        const t = D.tiers || Q.normalizeTiers(null);
+        D.tiers = { ...t, steps: t.steps.filter((_, i) => i !== Number(btn.dataset.i)) };
         renderAnswer();
       }
       if (action === 'tol') {
@@ -540,7 +615,15 @@ function openQuestionEditor(api, c, r) {
       sh.close();
     },
     onInput(t) {
-      if (t.name === 'mode') updateModeHelp();
+      if (t.name === 'mode' || t.name === 'team') {
+        collect();
+        updateModeHelp();
+      }
+      if (t.name === 'scoring') {
+        collect();
+        if (D.scoring === 'tiers' && !D.tiers) D.tiers = Q.normalizeTiers(null);
+        renderAnswer();
+      }
       if (t.name === 'value' || t.name === 'hintCost') {
         collect();
         const lad = sheet.el.querySelector('[data-ladder]');
@@ -581,6 +664,8 @@ function openQuestionEditor(api, c, r) {
     D.time = Number(f.time.value) || 0;
     D.question = f.question.value;
     D.note = f.note.value;
+    D.team = f.team.value;
+    D.prize = f.prize.value;
     if (D.type === 'choice') {
       D.options = D.options.map((_, i) => (f[`opt${i}`] ? f[`opt${i}`].value : D.options[i]));
       const checked = form.querySelector('input[name="correct"]:checked');
@@ -589,6 +674,15 @@ function openQuestionEditor(api, c, r) {
       if (f.number) D.numberText = f.number.value;
       if (f.unit) D.unit = f.unit.value;
       if (f.scoring) D.scoring = f.scoring.value;
+      if (f.tierD0 && D.tiers) {
+        D.tiers = {
+          ...D.tiers,
+          steps: D.tiers.steps.map((x, i) => ({
+            d: f[`tierD${i}`] ? Q.parseNumber(f[`tierD${i}`].value) : x.d,
+            p: f[`tierP${i}`] ? Math.round(Number(String(f[`tierP${i}`].value).replace(',', '.'))) : x.p,
+          })),
+        };
+      }
       if (D.tolerance && f.tolValue) {
         const v = Q.parseNumber(f.tolValue.value);
         D.tolerance = v > 0 ? { ...D.tolerance, value: v } : D.tolerance;
@@ -621,7 +715,15 @@ function openQuestionEditor(api, c, r) {
 
   function updateModeHelp() {
     const m = form.elements.mode.value || quiz.defaultMode;
-    sheet.el.querySelector('[data-mode-help]').textContent = Q.MODE_HELP[m] || '';
+    const team = teamNow();
+    form.elements.mode.disabled = !!team;
+    sheet.el.querySelector('[data-mode-help]').textContent = team
+      ? team === 'relay'
+        ? 'Team-Frage: Es wird gebuzzert – antworten muss aber jemand anderes aus dem Team.'
+        : 'Team-Frage: Alle antworten gleichzeitig, gewertet wird pro Team.'
+      : Q.MODE_HELP[m] || '';
+    const th = sheet.el.querySelector('[data-team-help]');
+    if (th) th.textContent = team ? Q.TEAM_KINDS[team] + '.' : 'Teams bildest du im Spiel (auslosen oder selbst einteilen).';
   }
 
   function renderAnswer() {
@@ -748,6 +850,146 @@ function openQuestionEditor(api, c, r) {
   renderMedia('solmedia');
   renderHints();
 }
+
+// ---------- Duelle ----------
+
+const duelsOf = (quiz) => {
+  if (!quiz.duels || typeof quiz.duels !== 'object') quiz.duels = blankDuels();
+  if (!Array.isArray(quiz.duels.lists)) quiz.duels.lists = [];
+  if (!Array.isArray(quiz.duels.questions)) quiz.duels.questions = [];
+  return quiz.duels;
+};
+const DUEL_SECONDS = [5, 8, 10, 15, 20, 30, 45, 60];
+const itemsOf = (text) => [...new Set(String(text || '').split('\n').map((x) => x.trim().slice(0, 120)).filter(Boolean))].slice(0, LIMITS.duelItems);
+
+function duelListCard(l, i) {
+  const n = (l.items || []).length;
+  return `<li class="duel-card">
+    <div class="qform-row">
+      <label class="field grow"><span>Thema</span><input data-d="ltitle" data-i="${i}" maxlength="120" value="${esc(l.title || '')}" placeholder="z. B. Pokémon der 1. Generation"></label>
+      <label class="field small"><span>Sekunden pro Zug</span><select data-d="lsec" data-i="${i}">${DUEL_SECONDS.map((x) => `<option value="${x}" ${Number(l.seconds) === x ? 'selected' : ''}>${x} s</option>`).join('')}</select></label>
+    </div>
+    <label class="field"><span>Einträge – einer pro Zeile <span class="muted" data-d-count="${i}">(${n})</span></span>
+      <textarea data-d="litems" data-i="${i}" rows="${Math.min(10, Math.max(4, n + 1))}" placeholder="Bisasam&#10;Bisaknosp&#10;Bisaflor">${esc((l.items || []).join('\n'))}</textarea></label>
+    <div class="row-wrap"><button class="btn ghost danger" data-action="quiz:dl-del" data-i="${i}">${ICON.trash} Aufzählung löschen</button></div>
+  </li>`;
+}
+
+function duelQuestionCard(q, i) {
+  const type = Q.QTYPES.includes(q.type) ? q.type : 'text';
+  let answer = '';
+  if (type === 'choice') {
+    const opts = Array.from({ length: 4 }, (_, k) => (q.options || [])[k] || '');
+    answer = `<fieldset class="stack-tight"><legend class="field-label">Antworten – markier die richtige</legend><ol class="opt-edit">${opts
+      .map(
+        (o, k) => `<li><label class="opt-radio"><input type="radio" name="dqc${i}" data-d="qcorrect" data-i="${i}" value="${k}" ${Number(q.correct) === k ? 'checked' : ''} aria-label="Antwort ${'ABCD'[k]} ist richtig"><span class="opt-letter">${'ABCD'[k]}</span></label>
+        <input data-d="qopt" data-i="${i}" data-o="${k}" maxlength="200" value="${esc(o)}" placeholder="Antwort ${'ABCD'[k]}" aria-label="Antwort ${'ABCD'[k]}"></li>`
+      )
+      .join('')}</ol></fieldset>`;
+  } else if (type === 'estimate') {
+    answer = `<div class="qform-row"><label class="field"><span>Richtige Zahl</span><input data-d="qnum" data-i="${i}" inputmode="decimal" value="${q.number != null ? esc(String(q.number).replace('.', ',')) : ''}"></label>
+      <label class="field"><span>Einheit</span><input data-d="qunit" data-i="${i}" maxlength="30" value="${esc(q.unit || '')}"></label></div>
+      <p class="hint">Wer näher dran ist, gewinnt.</p>`;
+  } else {
+    answer = `<label class="field"><span>Antwort</span><input data-d="qans" data-i="${i}" maxlength="300" value="${esc(q.answer || '')}"></label>`;
+  }
+  return `<li class="duel-card">
+    <div class="segmented" role="radiogroup" aria-label="Art der Frage">${Q.QTYPES.map(
+      (t) => `<button type="button" class="seg${type === t ? ' on' : ''}" data-action="quiz:dq-type" data-i="${i}" data-type="${t}" aria-pressed="${type === t}">${Q.QTYPE_LABEL[t]}</button>`
+    ).join('')}</div>
+    <label class="field"><span>Frage</span><textarea data-d="qtext" data-i="${i}" rows="2" maxlength="600">${esc(q.question || '')}</textarea></label>
+    ${answer}
+    <div class="row-wrap"><button class="btn ghost danger" data-action="quiz:dq-del" data-i="${i}">${ICON.trash} Frage löschen</button></div>
+  </li>`;
+}
+
+export function renderDuels(el = document.querySelector('.view-quiz-e-duels')) {
+  const quiz = editorQuiz();
+  if (!quiz || !el) return;
+  const d = duelsOf(quiz);
+  setHTML(slot(el, 'lists'), d.lists.length ? d.lists.map(duelListCard).join('') : '<li class="empty-note">Noch keine Aufzählung.</li>');
+  setHTML(slot(el, 'questions'), d.questions.length ? d.questions.map(duelQuestionCard).join('') : '<li class="empty-note">Noch keine Duell-Frage.</li>');
+}
+
+screens['quiz:e-duels'] = {
+  key: () => `${E.quizId}`,
+  mount(el, api) {
+    const quiz = editorQuiz();
+    if (!quiz) {
+      el.innerHTML = `${api.topbar({ back: 'quiz:library-back', title: 'Duelle' })}<main class="screen"><p class="lead">Dieses Quiz gibt es nicht mehr.</p></main>`;
+      return;
+    }
+    el.innerHTML = `${api.topbar({ back: 'quiz:e-duels-back', title: 'Duelle' })}<main class="screen editor duel-editor">
+      <div class="stack-tight"><h1>Duelle</h1>
+        <p class="muted">Duelle gibt es am Spielende – für alle, die einen Duell-Joker haben. Den Joker gibt es nur versteckt hinter einer Frage (im Frage-Editor unter „Team-Frage und versteckter Joker“). Wer herausfordert, setzt Punkte; wer gewinnt, nimmt sie der anderen Person ab.</p></div>
+      <section class="stack"><h2>Aufzählungen</h2>
+        <p class="hint">Beide nennen abwechselnd etwas aus der Liste. Du deckst Genanntes mit einem Tipp auf. Wer nichts mehr weiß oder zu lange braucht, verliert.</p>
+        <ol class="duel-cards" data-slot="lists"></ol>
+        <div class="row-wrap"><button class="btn secondary" data-action="quiz:dl-add">${ICON.plus} Aufzählung</button></div></section>
+      <section class="stack"><h2>Duell-Fragen</h2>
+        <p class="hint">Normale Fragen nur fürs Duell. Beide antworten gleichzeitig, du entscheidest.</p>
+        <ol class="duel-cards" data-slot="questions"></ol>
+        <div class="row-wrap"><button class="btn secondary" data-action="quiz:dq-add">${ICON.plus} Duell-Frage</button></div></section>
+      <p class="hint"><span data-slot="saved">Änderungen werden automatisch gespeichert.</span></p>
+    </main>`;
+    const onEdit = (e) => {
+      const t = e.target;
+      const qz = editorQuiz();
+      if (!qz || !t.dataset.d) return;
+      const d = duelsOf(qz);
+      const i = Number(t.dataset.i);
+      const l = d.lists[i];
+      const q = d.questions[i];
+      if (t.dataset.d === 'ltitle' && l) l.title = t.value.slice(0, 120);
+      if (t.dataset.d === 'lsec' && l) l.seconds = Number(t.value) || 10;
+      if (t.dataset.d === 'litems' && l) {
+        l.items = itemsOf(t.value);
+        const c = el.querySelector(`[data-d-count="${i}"]`);
+        if (c) c.textContent = `(${l.items.length})`;
+      }
+      if (q) {
+        if (t.dataset.d === 'qtext') q.question = t.value.slice(0, 600);
+        if (t.dataset.d === 'qans') q.answer = t.value.slice(0, 300);
+        if (t.dataset.d === 'qunit') q.unit = t.value.slice(0, 30);
+        if (t.dataset.d === 'qnum') {
+          const n = Q.parseNumber(t.value);
+          q.number = Number.isFinite(n) ? n : null;
+          q.answer = q.number != null ? `${Q.fmtNumber(q.number)}${q.unit ? ' ' + q.unit : ''}` : '';
+        }
+        if (t.dataset.d === 'qopt') {
+          q.options = Array.from({ length: 4 }, (_, k) => (q.options || [])[k] || '');
+          q.options[Number(t.dataset.o)] = t.value.slice(0, 200);
+          q.answer = q.options[Number(q.correct) || 0] || '';
+        }
+        if (t.dataset.d === 'qcorrect') {
+          q.correct = Number(t.value) || 0;
+          q.answer = (q.options || [])[q.correct] || '';
+        }
+      }
+      E.pending = qz;
+      clearTimeout(E.saveTimer);
+      E.saveTimer = setTimeout(() => save(qz), 350);
+    };
+    el.addEventListener('input', onEdit);
+    el.addEventListener('change', (e) => e.target.dataset.d && (e.target.type === 'radio' || e.target.tagName === 'SELECT') && onEdit(e));
+    renderDuels(el);
+  },
+  update() {},
+};
+
+/** Aufzählung, wie sie ins Spiel geht: nur mit Einträgen. */
+export const playableLists = (quiz) => ((quiz && quiz.duels && quiz.duels.lists) || []).map((l, i) => ({ ...l, i })).filter((l) => (l.items || []).length);
+/** Duell-Frage, wie sie ins Spiel geht: leere Auswahl-Antworten fallen weg, die richtige bleibt markiert. */
+export function playableDuelQuestion(q) {
+  if (!q || !String(q.question || '').trim()) return null;
+  if (q.type !== 'choice') return q;
+  const kept = (q.options || []).map((o, i) => [String(o || '').trim(), i]).filter(([o]) => o);
+  const at = kept.findIndex(([, i]) => i === Number(q.correct));
+  if (kept.length < 2 || at < 0) return null;
+  return { ...q, options: kept.map(([o]) => o), correct: at, answer: kept[at][0] };
+}
+export const playableQuestions = (quiz) =>
+  ((quiz && quiz.duels && quiz.duels.questions) || []).map((q, i) => ({ q: playableDuelQuestion(q), i })).filter((x) => x.q);
 
 // ---------- Aktionen ----------
 
@@ -924,9 +1166,15 @@ Object.assign(actions, {
     const ci = Number(btn.dataset.c);
     const board = q && q.boards[E.board];
     if (!board || !board.categories[ci]) return;
+    const curTeam = Q.isTeamKind(board.categories[ci].team) ? board.categories[ci].team : '';
     openSheet({
       title: board.categories[ci].name || `Kategorie ${ci + 1}`,
-      body: `<div class="sheet-actions">
+      body: `<div class="stack-tight"><span class="field-label">Team-Fragen in dieser Kategorie</span>
+        <div class="row-wrap">${[['', 'Keine'], ...Object.entries(Q.TEAM_SHORT)]
+          .map(([k, l]) => `<button class="btn ${curTeam === k ? 'primary' : 'secondary'}" data-sa="team" data-team="${k}" aria-pressed="${curTeam === k}">${esc(l)}</button>`)
+          .join('')}</div>
+        <p class="hint">Gilt für alle Fragen der Kategorie. Einzelne Fragen kannst du im Frage-Editor anders einstellen.</p></div>
+      <div class="sheet-actions">
         ${ci > 0 ? `<button class="btn secondary" data-sa="left">${ICON.left} Nach links</button>` : ''}
         ${ci < board.categories.length - 1 ? `<button class="btn secondary" data-sa="right">${ICON.right} Nach rechts</button>` : ''}
         <button class="btn ghost danger" data-sa="delete">${ICON.trash} Kategorie entfernen</button></div>`,
@@ -934,6 +1182,7 @@ Object.assign(actions, {
         sh.close();
         const qz = editorQuiz();
         const bd = qz.boards[E.board];
+        if (action === 'team') bd.categories[ci].team = Q.isTeamKind(b2.dataset.team) ? b2.dataset.team : '';
         if (action === 'left' || action === 'right') {
           const j = action === 'left' ? ci - 1 : ci + 1;
           [bd.categories[ci], bd.categories[j]] = [bd.categories[j], bd.categories[ci]];
@@ -945,4 +1194,60 @@ Object.assign(actions, {
     });
   },
   'quiz:e-question': (api, btn) => openQuestionEditor(api, Number(btn.dataset.c), Number(btn.dataset.r)),
+  'quiz:e-duels': (api) => {
+    flushEditor();
+    api.navigate({ game: ID, view: 'duels' });
+  },
+  'quiz:e-duels-back': (api) => {
+    flushEditor();
+    api.navigate({ game: ID, view: 'editor' });
+  },
+  'quiz:dl-add': () => duelEdit((d) => {
+    if (d.lists.length >= LIMITS.duelLists) return toast(`Mehr als ${LIMITS.duelLists} Aufzählungen gehen nicht.`);
+    d.lists.push(blankDuelList());
+    return 'list';
+  }),
+  'quiz:dq-add': () => duelEdit((d) => {
+    if (d.questions.length >= LIMITS.duelQuestions) return toast(`Mehr als ${LIMITS.duelQuestions} Duell-Fragen gehen nicht.`);
+    d.questions.push(blankDuelQuestion());
+    return 'question';
+  }),
+  'quiz:dl-del': (api, btn) => duelEdit(async (d) => {
+    const l = d.lists[Number(btn.dataset.i)];
+    if (!l) return false;
+    if ((l.title || l.items.length) && !(await confirmDialog({ title: 'Aufzählung löschen?', text: l.title || `${l.items.length} Einträge`, ok: 'Löschen', danger: true }))) return false;
+    d.lists.splice(Number(btn.dataset.i), 1);
+    return true;
+  }),
+  'quiz:dq-del': (api, btn) => duelEdit(async (d) => {
+    const q = d.questions[Number(btn.dataset.i)];
+    if (!q) return false;
+    if (q.question && !(await confirmDialog({ title: 'Duell-Frage löschen?', text: q.question.slice(0, 80), ok: 'Löschen', danger: true }))) return false;
+    d.questions.splice(Number(btn.dataset.i), 1);
+    return true;
+  }),
+  'quiz:dq-type': (api, btn) => duelEdit((d) => {
+    const q = d.questions[Number(btn.dataset.i)];
+    if (!q || q.type === btn.dataset.type) return false;
+    q.type = Q.QTYPES.includes(btn.dataset.type) ? btn.dataset.type : 'text';
+    if (q.type === 'choice' && (!Array.isArray(q.options) || q.options.length < 4)) q.options = [...(q.options || []), '', '', '', ''].slice(0, 4);
+    q.answer = q.type === 'choice' ? (q.options || [])[q.correct] || '' : q.type === 'estimate' ? '' : q.answer || '';
+    return true;
+  }),
 });
+
+async function duelEdit(fn) {
+  flushEditor();
+  const quiz = editorQuiz();
+  if (!quiz) return;
+  const res = await fn(duelsOf(quiz));
+  if (!res) return;
+  save(quiz);
+  renderDuels();
+  if (res === 'list' || res === 'question') {
+    const all = document.querySelectorAll(`.view-quiz-e-duels [data-slot="${res === 'list' ? 'lists' : 'questions'}"] .duel-card`);
+    const last = all[all.length - 1];
+    const inp = last && last.querySelector('input, textarea');
+    if (inp) inp.focus();
+  }
+}

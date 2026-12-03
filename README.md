@@ -104,13 +104,39 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 - Wer richtig antwortet, wählt die nächste Frage (statt einfach reihum)
 - Frühstarter am Buzzer kurz sperren
 - Antwortzeit: 10, 20 oder 30 Sekunden
+- Team-Fragen: Punkte im Team teilen (siehe Teams)
+- **Endspurt:** Die letzten 2, 3, 5 oder 10 Fragen jedes Boards zählen mehr – mal 1,5, 2 oder 3 oder plus 50 bis 300 Punkte. Alle sehen über dem Board „Endspurt!“, und die Felder sind markiert.
+- **Königin/König der Kategorie:** Ist eine Kategorie fertig gespielt, bekommt am Spielende einen Bonus (100 bis 500 Punkte), wer dort allein die meisten Fragen richtig hat. Bei Gleichstand gibt es keinen. Die Krone steht im Kopf der Kategorie. Spielt ihr nach dem Ende weiter, wird der Bonus wieder abgezogen.
 
-**Timer pro Frage** – standardmäßig aus. Stellst du bei einer Frage einen Timer ein (10 bis 120 Sekunden), läuft er bei allen sichtbar mit. Als Host kannst du ihn im Spiel um 10 Sekunden verlängern, ausschalten oder bei Fragen ohne Timer einen starten. Ist die Zeit um, geht es zur Auswertung.
+**Timer** – standardmäßig aus. Stellst du bei einer Frage einen Timer ein (10 bis 120 Sekunden), läuft er bei allen sichtbar mit. Als Host kannst du in jeder Phase einen Timer starten (10, 20 oder 30 Sekunden), ihn um 10 Sekunden verlängern oder verkürzen und ausschalten – auch nachträglich, z. B. wenn beim Buzzer niemand drückt. Ist die Zeit beim Antworten um, geht es zur Auswertung; beim Buzzer ist die Frage dann weg.
+
+**Teams** – für einzelne Fragen, ganze Kategorien oder ganze Boards (im Editor einstellen; eine Frage kann auch „jede Person für sich“ bleiben, obwohl ihre Kategorie Teams hat).
+
+| Team-Frage | So wird gewertet |
+|---|---|
+| Alle richtig | Das Team bekommt die Punkte nur, wenn alle im Team richtig liegen. |
+| Anteilig | Die Punkte richten sich danach, wie viele im Team richtig liegen (die Hälfte richtig = halbe Punkte). |
+| Gleiche Antwort | Alle im Team müssen dasselbe schreiben, z. B. „Lieblings-Pokémon?“. Eine Lösung brauchst du dafür nicht. |
+| Buzzer-Staffel | Wer buzzert, antwortet nicht selbst: In 2er-Teams antwortet die andere Person, in größeren Teams wählt die buzzernde Person aus (sonst lost die App nach 12 Sekunden). Liegt das Team falsch, ist es bei der Frage raus. |
+
+- **Teams bilden:** In der Lobby oder im Spiel unter **Teams**: auslosen (2er bis 6er-Teams), **neu auslosen** oder per Tipp auf eine Person verschieben oder tauschen – auch während eine Frage läuft. Mit **Teams behalten** bleiben sie für die nächsten Team-Fragen, sonst lost die App bei jeder Team-Frage neu. Gibt es noch keine Teams, lost sie bei der ersten Team-Frage aus.
+- **Punkte bei Team-Fragen:** Jedes Mitglied bekommt die vollen Punkte. Mit der Regel **Punkte im Team teilen** bekommen bei 600 Punkten zwei Mitglieder je 300.
+- **Feste Teams** (Schalter unter Teams, oder im Editor „Board als Teamspiel“): Ab jetzt spielt ihr als Team. Der Teamstand ist die Summe der Einzelpunkte, und alles, was ein Mitglied holt oder verliert, wird im Team aufgeteilt. Beim Auflösen wählst du: Jede Person behält ihre Punkte, oder die Teampunkte werden gleich aufgeteilt.
+- In der Auswertung siehst du die Antworten nach Teams und kannst mit einem Tipp das ganze Team richtig oder falsch setzen.
+
+**Versteckte Joker** – im Editor kannst du hinter eine Frage einen Joker legen. Niemand sieht ihn vorher. Wer die Frage richtig beantwortet, bekommt ihn (liegen mehrere richtig, alle mit den meisten Punkten). Hat niemand die Frage, ist er weg. Du siehst als Host in der Lösungsbox, dass dort einer liegt.
+
+**Duelle** – den **Duell-Joker** gibt es nur versteckt hinter Fragen. Am Spielende kommen zuerst die Duelle: Wer einen Duell-Joker hat, fordert auf dem eigenen Gerät jemanden heraus und setzt Punkte (höchstens so viele, wie er selbst hat). Wer gewinnt, nimmt der anderen Person den Einsatz ab – höchstens so viel, wie sie hat. Du wählst aus, was gespielt wird:
+
+- **Aufzählung** (z. B. „Pokémon der 1. Generation“): Beide nennen abwechselnd etwas aus der Liste. Du tippst an, was genannt wurde – es erscheint bei allen, und die andere Person ist dran. Pro Zug läuft eine Zeit (im Editor einstellbar); du kannst sie pausieren, weiterlaufen lassen, ±5 Sekunden ändern, die Zeit pro Zug ändern oder bestimmen, wer dran ist. Ist eine Liste leer gespielt, nimmst du mit **Andere Aufzählung oder Frage** eine neue.
+- **Duell-Frage:** eine normale Frage (Freitext, Auswahl oder Schätzung) nur fürs Duell. Beide antworten gleichzeitig, du siehst einen Vorschlag und zeigst dann Antworten und Lösung allen.
+- Aufzählungen und Duell-Fragen legst du im Editor unter **Duelle** an. Übrige Duell-Joker verfallen, wenn du die Duelle beendest. Als Host kannst du auch für jemanden herausfordern und unter der Person Duell-Joker geben oder nehmen.
 
 **Schätzfragen** – die Antwort ist eine Zahl („Wie viele Gemälde hat Van Gogh gemalt?“). Die Mitspieler tippen eine Zahl; „1.250“, „3,5“ und „12 Mio“ versteht die App.
 
 - **Antwortet eine Person** (Reihum, Solo, Buzzer), zählt der **Fehlerbereich**: nur genau, ± eine Zahl (z. B. ± 100) oder ± Prozent (z. B. ± 10 %). Wer innerhalb liegt, liegt richtig.
-- **Antworten alle** (Modus „Alle“), stellst du ein, wie gewertet wird: **Nächste Schätzung gewinnt** (bei Gleichstand alle gleich nahen), **Weiteste Schätzung verliert** (alle anderen gewinnen) oder **Alle im Fehlerbereich gewinnen**.
+- **Antworten alle** (Modus „Alle“), stellst du ein, wie gewertet wird: **Nächste Schätzung gewinnt** (bei Gleichstand alle gleich nahen), **Weiteste Schätzung verliert** (alle anderen gewinnen), **Alle im Fehlerbereich gewinnen** oder **Rangliste**: Alle bekommen Punkte – die nächste Schätzung alle, die weiteste am wenigsten (bei 4 Leuten 100 %, 75 %, 50 %, 25 %).
+- **Stufen** (gilt auch, wenn nur eine Person antwortet): z. B. bis 10 % daneben volle Punkte, bis 20 % die Hälfte, bis 30 % ein Viertel. Abstand in Prozent oder als Zahl, bis zu 6 Stufen.
 - Mit **Lösung allen zeigen** sehen alle die Zahl und alle Schätzungen, sortiert nach Abstand.
 
 **Hinweise** – für Fragen, bei denen die Punkte mit jedem Hinweis sinken (z. B. „Welche Fähigkeit ist gemeint?“ oder ein Bild, das Stück für Stück größer wird).
@@ -288,7 +314,10 @@ Quizze lassen sich als `.json`-Datei austauschen. In `vorlagen/quiz-vorlage.json
 
 - `correct` zählt ab 0, also ist `1` die zweite Option.
 - `mode` ist `turn` (Reihum), `buzzer`, `solo` oder `all`. Ohne `mode` gilt `defaultMode` des Quiz.
-- `type`: `text`, `choice` oder `estimate`. Bei Schätzfragen: `number`, optional `unit`, `tolerance` („10%“ oder eine Zahl) und `scoring` (`closest`, `farthest`, `range`).
+- `type`: `text`, `choice` oder `estimate`. Bei Schätzfragen: `number`, optional `unit`, `tolerance` („10%“ oder eine Zahl) und `scoring` (`closest`, `farthest`, `range`, `rank`, `tiers`). Für Stufen: `"tiers": { "mode": "pct", "steps": [{ "d": 10, "p": 100 }, { "d": 20, "p": 50 }] }` (`d` = höchstens so weit daneben, `p` = Prozent der Punkte).
+- `team` bei einer Frage, Kategorie oder einem Board: `all`, `count`, `same` oder `relay`; bei einer Frage auch `off` (jede Person für sich). `fixedTeams: true` bei einem Board macht es zum Teamspiel.
+- `prize` bei einer Frage: versteckter Joker (`double`, `skip`, `peek`, `fifty`, `shield`, `swap` oder `duel`).
+- `duels` beim Quiz: `{ "lists": [{ "title": "Farben", "items": ["Rot", "Blau"], "seconds": 10 }], "questions": [{ "question": "…", "answer": "…" }] }`.
 - `time`: Timer in Sekunden. `media` / `solutionMedia`: Link mit optional `start`, `end` und `autoplay`.
 - `hints`: bis zu 6 Hinweise, als Text (`"hints": ["erster", "zweiter"]`) oder mit Medium (`{ "text": "…", "media": { "src": "https://…" } }`). `hintCost`: fester Abzug pro Hinweis, ohne gibt es gleich große Stufen.
 - `multiplier` bei einem Board: `2` für doppelte Punkte.
