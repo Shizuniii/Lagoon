@@ -1032,7 +1032,7 @@ function solutionHTML(api, room, st) {
   const q = st.q;
   if (q.solution == null) return '';
   return `<div class="solution-box"><p class="solution">Lösung: <strong>${esc(q.solution)}</strong></p>${estimateListHTML(api, room, st)}
-    ${q.solMedia && !q.solMedia.pending ? mediaHTML(q.solMedia, { key: q.key + '-sol', native: true, label: 'zur Lösung' }) : ''}</div>`;
+    ${q.solMedia && !q.solMedia.pending ? mediaHTML(q.solMedia, { key: q.key + '-sol', label: 'zur Lösung' }) : ''}</div>`;
 }
 
 function resultsHTML(api, room, st) {
@@ -1477,18 +1477,118 @@ function hostSolutionBox(st) {
   return `<div class="host-solution"><span>Lösung (nur du)</span><strong>${esc(sol)}</strong>${extra.join('')}${note}${prize}</div>`;
 }
 
-function mediaControlsHTML(api, st) {
+/** Länge eines Mediums auf deinem Gerät (0 = noch unbekannt). */
+function durOf(key) {
+  const el = document.querySelector(`.qmedia[data-mkey="${CSS.escape(key)}"] [data-mel]`);
+  if (!el) return 0;
+  if (el.tagName === 'IFRAME') return Number(el.dataset.dur) || 0;
+  return Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+}
+
+const mmss = (sec) => {
+  const s = Math.max(0, Math.floor(sec || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Wo die Wiedergabe gerade steht (für deine Zeitleiste). */
+function playInfo(api, q, which) {
+  const m = which === 'sol' ? q.solMedia : q.media;
+  const key = which === 'sol' ? `${q.key}-sol` : q.key;
+  const play = which === 'sol' ? q.solPlay : q.play;
+  const start = Number(m.start) || 0;
+  const len = durOf(key);
+  const cut = Number(m.end) || 0;
+  const end = cut && len ? Math.min(cut, len) : cut || len || 0;
+  let pos = Q.mediaPos(play, api.b.now(), start);
+  if (end) pos = Math.min(pos, end);
+  const ended = !!(end && play && play.state === 'play' && pos >= end - 0.05);
+  return { play, start, end, pos, ended, playing: !!(play && play.state === 'play' && !ended) };
+}
+
+const toggleLabel = (i) => (i.playing ? `${ICON.pause} Pause` : `${ICON.play} ${!i.play ? 'Abspielen' : i.ended ? 'Nochmal' : 'Weiter'}`);
+
+/** Deine Steuerung für Video oder Ton – bei allen läuft es gleichzeitig, nur du bedienst es. */
+function mediaControlsHTML(api, st, which = 'media') {
   const q = st.q;
-  const m = q.media;
+  const m = which === 'sol' ? q.solMedia : q.media;
   if (!m) return '';
-  if (m.pending) return '<p class="muted small">Die Datei wird noch hochgeladen. Sie erscheint bei allen, sobald sie da ist.</p>';
+  if (m.pending) return which === 'media' ? '<p class="muted small">Die Datei wird noch hochgeladen. Sie erscheint bei allen, sobald sie da ist.</p>' : '';
   const r = readyCount(api, st);
-  if (m.kind === 'image') return `<p class="muted small">Bild geladen bei ${r.ready} von ${r.total}.</p>`;
-  const playing = q.play && q.play.state === 'play';
-  return `<div class="media-ctl">
-    <button class="btn secondary" data-action="quiz:media" data-op="${playing ? 'pause' : 'play'}">${playing ? `${ICON.pause} Pause` : `${ICON.play} ${q.play ? 'Weiter' : 'Abspielen'}`}</button>
-    <button class="btn ghost" data-action="quiz:media" data-op="restart">${ICON.restart} Von vorn</button>
-    <span class="muted small">Bereit: ${r.ready} von ${r.total}${!q.play && m.autoplay ? '. Startet von selbst, sobald alle bereit sind.' : ''}</span></div>`;
+  if (m.kind === 'image') return which === 'media' ? `<p class="muted small">Bild geladen bei ${r.ready} von ${r.total}.</p>` : '';
+  const i = playInfo(api, q, which);
+  const w = `data-which="${which}"`;
+  const note =
+    which === 'media'
+      ? `Bereit: ${r.ready} von ${r.total}${!q.play && m.autoplay ? '. Startet von selbst, sobald alle bereit sind.' : ''}`
+      : 'Nur du steuerst – bei allen läuft es gleichzeitig.';
+  return `<div class="media-ctl" data-mctl="${which}">
+    <div class="row-wrap">
+      <button class="btn secondary" data-action="quiz:media" ${w} data-op="${i.playing ? 'pause' : 'play'}" data-mtoggle>${toggleLabel(i)}</button>
+      <button class="btn ghost" data-action="quiz:media" ${w} data-op="skip" data-d="-5" aria-label="5 Sekunden zurück">−5 s</button>
+      <button class="btn ghost" data-action="quiz:media" ${w} data-op="skip" data-d="5" aria-label="5 Sekunden vor">+5 s</button>
+      <button class="btn ghost" data-action="quiz:media" ${w} data-op="restart">${ICON.restart} Von vorn</button>
+    </div>
+    <div class="media-seek"><input type="range" data-mseek="${which}" min="${i.start}" max="${i.end || i.start + 1}" step="0.1" value="${i.pos}" aria-label="Stelle wählen" ${i.end ? '' : 'hidden'}>
+      <span class="media-pos" data-mpos>${mmss(i.pos)}${i.end ? ` / ${mmss(i.end)}` : ''}</span></div>
+    <span class="muted small">${note}</span></div>`;
+}
+
+/** Zeitleiste des Hosts laufend nachziehen (Position, Länge, Knopf am Ende). */
+function updateMediaControls() {
+  const api = window.__quizHostApi;
+  const room = api && roomOf(api);
+  const st = room && stOf(api, room);
+  const q = st && st.q;
+  if (!q) return;
+  document.querySelectorAll('[data-mctl]').forEach((box) => {
+    const which = box.dataset.mctl;
+    if (!(which === 'sol' ? q.solMedia : q.media)) return;
+    const i = playInfo(api, q, which);
+    const dragging = H.seekDrag && H.seekDrag.which === which && performance.now() < H.seekDrag.until;
+    const range = box.querySelector('[data-mseek]');
+    if (range) {
+      range.hidden = !i.end;
+      if (i.end) {
+        range.min = String(i.start);
+        range.max = String(i.end);
+        if (!dragging) range.value = String(i.pos);
+      }
+    }
+    const lab = box.querySelector('[data-mpos]');
+    if (lab && !dragging) lab.textContent = `${mmss(i.pos)}${i.end ? ` / ${mmss(i.end)}` : ''}`;
+    const btn = box.querySelector('[data-mtoggle]');
+    const op = i.playing ? 'pause' : 'play';
+    if (btn && (btn.dataset.op !== op || btn.dataset.label !== toggleLabel(i))) {
+      btn.dataset.op = op;
+      btn.dataset.label = toggleLabel(i);
+      btn.innerHTML = toggleLabel(i);
+    }
+  });
+}
+
+if (typeof document !== 'undefined') {
+  // Zeitleiste: Ziehen zeigt die Stelle, Loslassen springt für alle dorthin.
+  document.addEventListener('input', (e) => {
+    const r = e.target.closest && e.target.closest('[data-mseek]');
+    if (!r) return;
+    H.seekDrag = { which: r.dataset.mseek, until: performance.now() + 2000 };
+    const lab = r.parentElement.querySelector('[data-mpos]');
+    if (lab) lab.textContent = `${mmss(Number(r.value))} / ${mmss(Number(r.max))}`;
+  });
+  document.addEventListener('change', (e) => {
+    const r = e.target.closest && e.target.closest('[data-mseek]');
+    const api = window.__quizHostApi;
+    if (!r || !api) return;
+    const which = r.dataset.mseek === 'sol' ? 'sol' : 'media';
+    const q = cur(api) && cur(api).q;
+    if (!q) return;
+    const dur = durOf(which === 'sol' ? `${q.key}-sol` : q.key);
+    mutate(api, (s) => Q.setPlay(s, { state: 'seek', which, pos: Number(r.value), dur, now: api.b.now() }));
+    H.seekDrag = { which, until: performance.now() + 600 };
+  });
+  setInterval(() => {
+    if (window.__quizHostApi) updateMediaControls();
+  }, 250);
 }
 
 function hostStageHTML(api, room, st) {
@@ -1603,7 +1703,7 @@ function hostStageHTML(api, room, st) {
     const res = resultsHTML(api, room, st);
     const title = q.timedOut && !Q.list(q.results).length ? 'Zeit um – niemand hat gebuzzert' : q.winner ? `${who(q.winner)} hat die Frage` : 'Niemand hat die Frage';
     return `<div class="stage-box"><p class="stage-title">${title}</p>${res}${prizeHTML(api, room, st)}
-      ${solutionHTML(api, room, st)}
+      ${solutionHTML(api, room, st)}${q.solution != null && q.solMedia ? mediaControlsHTML(api, st, 'sol') : ''}
       <div class="row-wrap">${q.solution == null ? `<button class="btn secondary" data-action="quiz:solution">Lösung allen zeigen</button>` : ''}
         <button class="btn primary" data-action="quiz:back">Zurück zum Board</button></div></div>`;
   }
@@ -2541,7 +2641,7 @@ function syncQuestionMedia(api) {
     },
   };
   if (q.media && !q.media.pending) syncMedia(root, q.media, q.key, q.play, ctx);
-  if (q.solMedia && !q.solMedia.pending) syncMedia(root, q.solMedia, q.key + '-sol', null, ctx);
+  if (q.solMedia && !q.solMedia.pending) syncMedia(root, q.solMedia, q.key + '-sol', q.solPlay || null, ctx);
   Q.list(q.hints).forEach((h, i) => {
     if (h && h.media && !h.media.pending) syncMedia(root, h.media, `${q.key}-h${i}`, null, ctx);
   });
@@ -2830,7 +2930,13 @@ const QUIZ = {
         const extra = question && question.type === 'estimate' && question.number != null ? { target: Number(question.number) } : null;
         return Q.showSolution(s, solutionText(question), question ? publicMedia(question.solutionMedia) : null, extra);
       }),
-    'quiz:media': (api, btn) => mutate(api, (s) => Q.setPlay(s, { state: btn.dataset.op, now: api.b.now() })),
+    'quiz:media': (api, btn) => {
+      const which = btn.dataset.which === 'sol' ? 'sol' : 'media';
+      const q = cur(api) && cur(api).q;
+      if (!q) return;
+      const dur = durOf(which === 'sol' ? `${q.key}-sol` : q.key);
+      mutate(api, (s) => Q.setPlay(s, { state: btn.dataset.op, which, delta: Number(btn.dataset.d) || 0, dur, now: api.b.now() }));
+    },
     'quiz:hint': (api) => revealHints(api),
     'quiz:hints-rest': (api) => revealHints(api, { rest: true }),
     'quiz:timer': (api, btn) => mutate(api, (s) => Q.changeDeadline(s, { now: api.b.now(), op: btn.dataset.op, seconds: Number(btn.dataset.s) || 10 })),

@@ -1334,21 +1334,42 @@ export function mediaPos(play, now, start = 0) {
   return play.state === 'play' ? play.pos + Math.max(0, now - play.at) / 1000 : play.pos;
 }
 
-export function setPlay(st, { state, now }) {
+/** Welche Wiedergabe: 'media' = Medium der Frage (q.play), 'sol' = Medium der Lösung (q.solPlay). */
+const PLAY_KEY = { media: 'play', sol: 'solPlay' };
+
+/**
+ * Wiedergabe für alle gleichzeitig steuern – das kann nur der Host.
+ * state: 'play' | 'pause' | 'restart' | 'seek' (an pos springen) | 'skip' (delta Sekunden vor oder zurück).
+ * dur: Länge des Mediums, wenn bekannt – damit Springen nicht übers Ende geht und „Abspielen“ am Ende von vorn beginnt.
+ * Gesprungen wird nur innerhalb des Ausschnitts (Start/Ende aus dem Editor).
+ */
+export function setPlay(st, { state, now, which = 'media', pos: to = null, delta = 0, dur = null }) {
   const q = st.q;
-  if (!q || !q.media) return st;
-  const start = Number(q.media.start) || 0;
-  const end = Number(q.media.end) || null;
-  let pos = mediaPos(q.play, now, start);
-  if (end && pos >= end) pos = start;
+  const key = PLAY_KEY[which];
+  const m = q && (which === 'sol' ? q.solMedia : q.media);
+  if (!key || !m) return st;
+  const start = Number(m.start) || 0;
+  const cut = Number(m.end) || 0;
+  const len = Number(dur) > 0 ? Number(dur) : 0;
+  const end = cut && len ? Math.min(cut, len) : cut || len || null;
+  const clamp = (p) => Math.max(start, end ? Math.min(p, end) : p);
+  const cur = q[key];
+  const pos = mediaPos(cur, now, start);
+  const atEnd = !!(end && pos >= end - 0.05);
   let next;
   if (state === 'restart') next = { state: 'play', pos: start, at: now };
-  else if (state === 'play') next = { state: 'play', pos, at: now };
-  else next = { state: 'pause', pos: Math.min(pos, end || pos), at: now };
+  else if (state === 'play') next = { state: 'play', pos: atEnd ? start : clamp(pos), at: now };
+  else if (state === 'pause') next = { state: 'pause', pos: clamp(pos), at: now };
+  else if (state === 'seek' || state === 'skip') {
+    const target = clamp(state === 'seek' ? Number(to) : pos + (Number(delta) || 0));
+    if (!Number.isFinite(target)) return st;
+    // Läuft es gerade, läuft es an der neuen Stelle weiter – sonst steht es dort und wartet auf „Weiter“.
+    next = { state: cur && cur.state === 'play' && !atEnd ? 'play' : 'pause', pos: target, at: now };
+  } else return st;
   let buzz = q.buzz;
   // Buzzer-Frage mit Video/Ton: kurz nach dem Start der Wiedergabe geht der Buzzer auf
-  if (next.state === 'play' && q.stage === 'buzz' && buzz && buzz.openAt > now + 1000) buzz = { ...buzz, openAt: now + 1000 };
-  return bump({ ...st, q: { ...q, play: next, buzz } });
+  if (which === 'media' && next.state === 'play' && q.stage === 'buzz' && buzz && buzz.openAt > now + 1000) buzz = { ...buzz, openAt: now + 1000 };
+  return bump({ ...st, q: { ...q, [key]: next, ...(buzz ? { buzz } : {}) } });
 }
 
 /** Niemand weiß es / Frage ohne Wertung schließen. */

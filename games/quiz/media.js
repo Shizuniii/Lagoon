@@ -362,6 +362,26 @@ export function mediaHTML(m, { key, native = false, label = 'zur Frage' } = {}) 
     ${native ? '' : `<button class="media-tap" type="button" data-media-tap hidden>${ICON.play} Zum Abspielen tippen</button>`}</div>`;
 }
 
+// YouTube meldet seine Länge, wenn man „zuhört“ – für die Zeitleiste des Hosts.
+if (typeof window !== 'undefined') {
+  window.addEventListener('message', (e) => {
+    let d = e.data;
+    if (typeof d === 'string') {
+      if (!d.includes('duration')) return;
+      try {
+        d = JSON.parse(d);
+      } catch {
+        return;
+      }
+    }
+    const dur = d && d.info && Number(d.info.duration);
+    if (!(dur > 0)) return;
+    document.querySelectorAll('.qmedia.youtube iframe[data-mel]').forEach((f) => {
+      if (f.contentWindow === e.source) f.dataset.dur = String(dur);
+    });
+  });
+}
+
 const ytCmd = (iframe, func, args = []) => {
   try {
     iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
@@ -421,6 +441,11 @@ export function syncMedia(root, m, key, play, ctx) {
       el.addEventListener('load', () => {
         setTimeout(() => {
           box.dataset.loaded = '1';
+          try {
+            el.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: key }), '*');
+          } catch {
+            /* egal – dann gibt es keine Zeitleiste */
+          }
           ready();
           delete box.dataset.applied;
           syncMedia(root, m, key, box.__play || play, ctx);

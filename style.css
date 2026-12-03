@@ -1490,3 +1490,8 @@ button.duel-item:hover { border-color: var(--c-yellow); }
   .duel-vs { grid-column: 1 / -1; order: -1; flex-direction: row; justify-content: center; gap: 8px; }
 }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.media-ctl[data-mctl] { flex-direction: column; align-items: stretch; gap: 8px; }
+.media-seek { display: flex; align-items: center; gap: 12px; }
+.media-seek input[type='range'] { flex: 1; min-width: 0; min-height: 32px; accent-color: var(--c-yellow); }
+.media-seek input[type='range'][hidden] { display: none; }
+.media-pos { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--mist); font-weight: 700; white-space: nowrap; }
