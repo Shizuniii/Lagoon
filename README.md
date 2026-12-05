@@ -92,7 +92,7 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 | Modus | Wer antwortet |
 |---|---|
 | Reihum | Wer dran ist. Ist die Antwort falsch, geht es so weiter, wie du es eingestellt hast: Buzzer für alle (Standard), nächste Person oder die Frage ist weg. |
-| Buzzer | Alle dürfen buzzern, die schnellste Reaktion antwortet. Liegt sie falsch, ist der Buzzer für die anderen wieder offen. |
+| Buzzer | Alle dürfen buzzern, die schnellste Reaktion antwortet. Liegt sie falsch, ist der Buzzer für die anderen wieder offen. Am Buzzer sieht man: gedrückt (grau mit Haken und Zeit), dann grün „DRAN!“ oder rot „nicht dran“. |
 | Solo | Nur wer dran ist. Niemand kann die Frage wegschnappen. |
 | Alle | Alle antworten gleichzeitig, jede richtige Antwort bekommt die Punkte. |
 

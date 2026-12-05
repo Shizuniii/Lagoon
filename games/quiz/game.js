@@ -1359,6 +1359,28 @@ function buzzTimesHTML(api, room, st) {
     .join('')}</p>`;
 }
 
+/**
+ * Ergebnis am Buzzer für alle, die gedrückt haben: grün „Du bist dran“ oder rot „nicht dran“.
+ * Wer nicht gedrückt hat, sieht keinen Buzzer mehr.
+ */
+function buzzResultHTML(api, room, st) {
+  const q = st.q;
+  const bz = q && q.buzz;
+  if (!bz || !bz.winner) return '';
+  const me = api.uid;
+  const times = bz.times || {};
+  const pressedHere = P.pressed && P.round === `${q.key}:${bz.id}`;
+  const mine = times[me] != null ? times[me] : pressedHere ? P.reaction : null;
+  if (bz.winner === me) {
+    return `<div class="buzz-box result"><div class="buzzer result won" role="img" aria-label="Du bist dran">${ICON.check}<span>DRAN!</span></div>
+      <p class="buzz-sub">Du warst am schnellsten${mine != null ? ` (${fmtSeconds(mine)})` : ''} – du bist dran!</p></div>`;
+  }
+  if (mine == null && !pressedHere) return '';
+  const w = times[bz.winner];
+  return `<div class="buzz-box result"><div class="buzzer result lost" role="img" aria-label="Nicht dran"><span>${mine != null ? fmtSeconds(mine) : '–'}</span><small>nicht dran</small></div>
+    <p class="buzz-sub">${esc(pname(api, room, bz.winner))} war schneller${w != null ? ` (${fmtSeconds(w)})` : ''}.</p></div>`;
+}
+
 function historyLabel(api, room, entry) {
   const deltas = Object.entries(entry.deltas || {});
   const parts = deltas.map(([uid, d]) => `${pname(api, room, uid)} ${fmtPoints(d)}`);
@@ -2267,14 +2289,14 @@ function playerInteraction(api, room, st) {
   if (q.stage === 'relay') {
     const r = q.relay || {};
     if (r.presser === me) {
-      return `<div class="stage-box mine"><p class="stage-title me">Du hast gebuzzert! Wer aus deinem Team antwortet? <span class="countdown" data-until="${q.deadline}"></span></p>
+      return `<div class="stage-box mine">${buzzResultHTML(api, room, st)}<p class="stage-title me">Du hast gebuzzert! Wer aus deinem Team antwortet? <span class="countdown" data-until="${q.deadline}"></span></p>
         <div class="chips big">${Q.list(r.options)
           .map((u) => `<button class="chip" data-action="quiz:relay" data-uid="${esc(u)}"><span class="swatch ${colorOf(api, room, u)}"></span>${esc(pname(api, room, u))}</button>`)
           .join('')}</div>
         <p class="muted small">Wählst du nicht rechtzeitig, lost die App aus.</p></div>`;
     }
     const mine = Q.list(r.options).includes(me);
-    return `<div class="stage-box${mine ? ' mine' : ''}"><p class="stage-title"><span class="swatch ${colorOf(api, room, r.presser)}"></span>${who(r.presser)} hat gebuzzert und wählt, wer antwortet …</p>${
+    return `<div class="stage-box${mine ? ' mine' : ''}">${buzzResultHTML(api, room, st)}<p class="stage-title"><span class="swatch ${colorOf(api, room, r.presser)}"></span>${who(r.presser)} hat gebuzzert und wählt, wer antwortet …</p>${
       mine ? '<p class="me">Mach dich bereit – vielleicht bist du gleich dran!</p>' : ''
     }</div>`;
   }
@@ -2326,10 +2348,10 @@ function playerInteraction(api, room, st) {
     const countdown = q.deadline ? ` <span class="countdown" data-until="${q.deadline}"></span>` : '';
     const relay = q.relay && q.relay.presser && q.relay.presser !== q.answering ? `<p class="muted small">Buzzer-Staffel: ${who(q.relay.presser)} ${q.relay.presser === me ? 'hast' : 'hat'} gebuzzert.</p>` : '';
     if (q.answering === me) {
-      return `<div class="stage-box mine"><p class="stage-title me">Du antwortest${q.relay && q.relay.presser !== me ? ' für dein Team' : ''}!${countdown}</p>${relay}${buzzTimesHTML(api, room, st)}${answerForm()}
+      return `<div class="stage-box mine">${buzzResultHTML(api, room, st)}<p class="stage-title me">Du antwortest${q.relay && q.relay.presser !== me ? ' für dein Team' : ''}!${countdown}</p>${relay}${buzzTimesHTML(api, room, st)}${answerForm()}
         <p class="muted small">Du kannst auch im Discord antworten – ${esc(hostName(api, room))} entscheidet.</p></div>`;
     }
-    return `<div class="stage-box"><p class="stage-title"><span class="swatch ${colorOf(api, room, q.answering)}"></span>${who(q.answering)} antwortet …${countdown}</p>${relay}${buzzTimesHTML(api, room, st)}</div>`;
+    return `<div class="stage-box">${buzzResultHTML(api, room, st)}<p class="stage-title"><span class="swatch ${colorOf(api, room, q.answering)}"></span>${who(q.answering)} antwortet …${countdown}</p>${relay}${buzzTimesHTML(api, room, st)}</div>`;
   }
   if (q.stage === 'buzz') {
     const eligible = inGame && Q.eligibleForBuzz(st).includes(me);
@@ -2362,8 +2384,8 @@ function playerInteraction(api, room, st) {
     }
     if (P.pressed) {
       cls = 'buzzer pressed';
-      label = fmtSeconds(P.reaction);
-      sub = 'Gedrückt – gleich steht fest, wer am schnellsten war';
+      label = `${ICON.check}<span>${fmtSeconds(P.reaction)}</span><small>gedrückt</small>`;
+      sub = 'Gedrückt! Gleich steht fest, wer am schnellsten war …';
     }
     const bcount = q.deadline && !waiting ? `<p class="buzz-time">Noch <span class="countdown" data-until="${q.deadline}"></span> s</p>` : '';
     const relayNote = q.team === 'relay' ? '<p class="muted small">Buzzer-Staffel: Buzzerst du, wählst du, wer aus deinem Team antwortet.</p>' : '';
