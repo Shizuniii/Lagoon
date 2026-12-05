@@ -175,7 +175,12 @@ export function fitWords(root) {
     const key = el.textContent + '|' + box.clientWidth;
     if (el._fitKey === key) return;
     el._fitKey = key;
-    let size = Number(el.dataset.fitw) || 16;
+    // data-fitw="css": mit der Größe aus dem Stylesheet anfangen (z. B. mit clamp() je nach Bildschirm)
+    let size = Number(el.dataset.fitw);
+    if (!size) {
+      el.style.fontSize = '';
+      size = parseFloat(getComputedStyle(el).fontSize) || 16;
+    }
     el.style.fontSize = size + 'px';
     while (size > 9 && el.scrollWidth > el.clientWidth + 1) {
       size -= 0.5;

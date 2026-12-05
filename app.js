@@ -1,7 +1,7 @@
 // app.js – die Plattform "Spieleabend": Gruppe, Startseite mit Spielen, Räume.
 // Die Spiele selbst liegen in games/<id>/ und melden sich in games/index.js an.
 import {
-  COLORS, ICON, esc, hash, store, $, slot, setHTML, fmtDuration, fitNotes, fitWords, toast, openSheet, closeSheets,
+  COLORS, ICON, esc, hash, store, slot, setHTML, fmtDuration, fitNotes, fitWords, toast, openSheet, closeSheets,
   confirmDialog, unlockAudio, sound, noteHTML,
 } from './core/ui.js';
 import { Backend, isConfigured, isPermissionError } from './core/backend.js';
@@ -9,7 +9,7 @@ import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.7.0';
+const VERSION = '2.7.1';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -359,10 +359,43 @@ const $app = document.getElementById('app');
 let current = { key: null, screen: null, el: null };
 let renderQueued = false;
 
+// Solange ein Finger oder die Maustaste gedrückt ist, wird nicht neu gezeichnet (höchstens kurz):
+// Würde ein Knopf genau zwischen Drücken und Loslassen ersetzt, ginge der Klick verloren.
+// Gezeichnet wird erst nach dem Klick, der zu diesem Loslassen gehört.
+const HOLD = { on: false, timer: null, deferred: false };
+function releaseHold() {
+  clearTimeout(HOLD.timer);
+  if (!HOLD.on) return;
+  HOLD.on = false;
+  if (HOLD.deferred) {
+    HOLD.deferred = false;
+    if (renderQueued) render();
+  }
+}
+const holdFor = (ms) => {
+  clearTimeout(HOLD.timer);
+  HOLD.timer = setTimeout(releaseHold, ms);
+};
+document.addEventListener(
+  'pointerdown',
+  () => {
+    HOLD.on = true;
+    holdFor(700);
+  },
+  { capture: true, passive: true }
+);
+document.addEventListener('pointerup', () => HOLD.on && holdFor(150), { capture: true, passive: true });
+document.addEventListener('click', () => HOLD.on && holdFor(0), { capture: true, passive: true });
+document.addEventListener('pointercancel', releaseHold, { capture: true, passive: true });
+
 function scheduleRender() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(render);
+  requestAnimationFrame(() => {
+    if (!renderQueued) return; // schon direkt gezeichnet
+    if (HOLD.on) HOLD.deferred = true;
+    else render();
+  });
 }
 
 const platformScreens = {};

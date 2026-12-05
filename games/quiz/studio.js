@@ -5,7 +5,7 @@ import { ICON, esc, $, slot, setHTML, toast, openSheet, confirmDialog, downloadF
 import * as Q from './logic.js';
 import {
   listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, importQuiz, exportQuiz, stats, fileName, addSample,
-  blankQuestion, blankBoard, questionIssues, normalizeMedia, parseTolerance, cleanupFiles, LIMITS,
+  blankQuestion, blankBoard, questionIssues, normalizeMedia, cleanupFiles, LIMITS,
   blankDuels, blankDuelList, blankDuelQuestion,
 } from './library.js';
 import { prepareFile, putFile, previewHTML, parseTime, fmtTime, fmtSize, linkKind, youtubeStart, isHttps, KIND_LABEL } from './media.js';
@@ -166,7 +166,7 @@ function editorGrid(quiz) {
     const val = rowValue(board, r);
     const mixed = board.categories.some((c) => c.questions[r] && c.questions[r].value !== val);
     cells += `<div class="erow-val"><input data-e="rowval" data-r="${r}" type="number" inputmode="numeric" min="0" step="50" value="${mixed ? '' : val}" placeholder="${mixed ? 'versch.' : ''}" aria-label="Punkte für alle Fragen in Zeile ${r + 1}"></div>`;
-    board.categories.forEach((c, ci) => (cells += cellHTML(c.questions[r], ci, r)));
+    cells += board.categories.map((c, ci) => cellHTML(c.questions[r], ci, r)).join('');
   }
   return `<div class="egrid" style="--cols:${cols}">${head}${cells}</div>`;
 }

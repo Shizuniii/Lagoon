@@ -302,7 +302,7 @@ export function reopenTile(st, key) {
 /** Spiel beenden: Königsboni gutschreiben; hat jemand Duell-Joker, kommen zuerst die Duelle. */
 export function endGame(st, { now }) {
   if (st.phase === 'question' || st.phase === 'end' || st.phase === 'duel') return st;
-  const s = payKings(st);
+  const s = { ...payKings(st), intro: null };
   if (duelHolders(s).length) return bump({ ...s, phase: 'duel', duel: null, endedAt: now });
   return bump({ ...s, phase: 'end', endedAt: now });
 }
@@ -618,6 +618,7 @@ export function openBuzzer(st, { now, delay = 1500, window = 600 }) {
       answering: null,
       attempt: (st.q.attempt || 1) + 1,
       deadline: null,
+      timeUp: false,
       buzz: { id, openAt: now + delay, window, times: null, winner: null },
     },
   });
@@ -751,7 +752,7 @@ export function fillAnswers(st, inputs) {
   const given = { ...q.given };
   marked.forEach((uid) => {
     const ans = inputs && inputs[uid] && inputs[uid].answer;
-    if (ans && ans.key === q.key && ans.attempt === q.attempt) given[uid] = givenOf(q, ans);
+    if (ans && !ans.retract && ans.key === q.key && ans.attempt === q.attempt) given[uid] = givenOf(q, ans);
     else delete given[uid];
   });
   return bump({ ...st, q: { ...q, given } });
@@ -761,7 +762,7 @@ export function fillAnswers(st, inputs) {
 export function toReview(st) {
   const q = st.q;
   if (!q || (q.stage !== 'answer' && q.stage !== 'all')) return st;
-  return bump({ ...st, q: { ...q, stage: 'review', given: q.given || {} } });
+  return bump({ ...st, q: { ...q, stage: 'review', given: q.given || {}, timeUp: false } });
 }
 
 export function timeout(st, { now, rng = Math.random }) {
@@ -883,7 +884,7 @@ export function parseNumber(input) {
       break;
     }
   }
-  t = t.replace(/[^0-9.,\-]/g, '');
+  t = t.replace(/[^0-9.,-]/g, '');
   if (!/[0-9]/.test(t)) return NaN;
   const neg = t.startsWith('-');
   t = t.replace(/-/g, '');
@@ -1091,8 +1092,9 @@ function withTeams(st, patch) {
 
 /** Nächste freie Team-Kennung. */
 function nextTeamId(teams) {
+  const taken = new Set(teams.map((t) => t.id));
   let i = 1;
-  while (teams.some((t) => t.id === `t${i}`)) i++;
+  while (taken.has(`t${i}`)) i++;
   return `t${i}`;
 }
 
@@ -1338,7 +1340,8 @@ export function judge(st, verdicts, { now, custom = {}, window = 600, shares = {
   const history = list(s.history);
   history[history.length - 1].label = `${q.cat} ${q.full != null ? q.full : q.value}`;
   history[history.length - 1].deltas = Object.fromEntries(results.slice(list(q.results).length).map((r) => [r.uid, r.delta]));
-  s = { ...s, history, scores, q: { ...q, results, tried, given: q.given } };
+  // Gewertet: Ein „Zeit um“ gehört zur gewerteten Antwort, nicht zur nächsten Runde.
+  s = { ...s, history, scores, q: { ...q, results, tried, given: q.given, timeUp: false } };
 
   if (q.mode === 'all' || winner) return closeQuestion(s, { now, winner });
 
@@ -1372,7 +1375,7 @@ export function closeQuestion(st, { now, winner = null }) {
   // done: Ohne Gewinner wäre der Eintrag sonst leer – und leere Einträge lässt die Datenbank weg (Feld wieder offen).
   const used = { ...(st.used || {}), [q.tile || tileKey(q.b, q.c, q.r)]: { done: true, ...(winner ? { by: winner } : {}), ...(ok.length ? { ok } : {}) } };
   // Joker gelten genau für eine Frage – danach ist ihre Wirkung vorbei.
-  return bump({ ...st, used, fx: {}, q: { ...q, stage: 'closed', winner: winner || null, answering: null, deadline: null, closedAt: now } });
+  return bump({ ...st, used, fx: {}, q: { ...q, stage: 'closed', winner: winner || null, answering: null, deadline: null, timeUp: false, closedAt: now } });
 }
 
 /** Joker „Neues Feld“: Das Feld bleibt offen, dieselbe Person wählt gleich ein anderes. */
@@ -2191,6 +2194,8 @@ export function resumeAt(st, { shift = 0, fresh = null, keep = null } = {}) {
     const nq = { ...q };
     if (q.deadline) nq.deadline = mv(q.deadline);
     if (q.jokerUntil) nq.jokerUntil = mv(q.jokerUntil);
+    // Joker-Runde neu aufgenommen: neue Runde auf den Geräten (wer damals schon gewählt hatte, darf neu)
+    if (q.stage === 'joker' && q.pickedAt) nq.pickedAt = mv(q.pickedAt);
     ['play', 'solPlay'].forEach((k) => {
       if (q[k] && q[k].state === 'play') nq[k] = { ...q[k], at: mv(q[k].at) };
     });

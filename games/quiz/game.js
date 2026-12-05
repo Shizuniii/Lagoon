@@ -12,7 +12,7 @@ import { getQuiz, stats, quizFileIds, teamKindAt } from './library.js';
 import { E, screens as studioScreens, actions as studioActions, playableLists, playableQuestions } from './studio.js';
 import { mediaHTML, syncMedia, uploadQuizMedia, loadMediaMap, forgetMediaMap, startPrefetch, stopPrefetch, useLocalFiles, getFile, KIND_LABEL } from './media.js';
 import {
-  COLORS, ICON, esc, makeId, $, slot, setHTML, fmtSeconds, fmtPoints, toast, openSheet, closeSheets, confirmDialog,
+  COLORS, ICON, esc, makeId, slot, setHTML, fmtSeconds, fmtPoints, toast, openSheet, closeSheets, confirmDialog,
   sound, vibrate, announce, keepScreenOn, steadyInterval,
 } from '../../core/ui.js';
 
@@ -180,11 +180,32 @@ async function mutate(api, fn) {
   if (label && !skip) tlPush(label, s1);
   api.render();
   try {
-    await api.b.write(`rooms/${H.roomId}/st`, s1);
+    await writeSt(api, s0, s1);
   } catch (err) {
     console.error(err);
+    H.fullWrite = true; // beim nächsten Mal wieder den ganzen Spielstand schreiben
     toast('Spielstand konnte nicht gespeichert werden. Prüf deine Verbindung.');
   }
+}
+
+/**
+ * Spielstand in die Datenbank: nur die Teile, die sich geändert haben (statt jedes Mal alles –
+ * spart bei allen Geräten Daten). Nach einem Fehler wird einmal alles geschrieben.
+ */
+function writeSt(api, s0, s1) {
+  const path = `rooms/${H.roomId}/st`;
+  if (H.fullWrite || !s0) {
+    H.fullWrite = false;
+    return api.b.write(path, s1);
+  }
+  const patch = {};
+  new Set([...Object.keys(s0), ...Object.keys(s1)]).forEach((k) => {
+    const a = s0[k];
+    const b = s1[k];
+    if (a === b) return;
+    if (JSON.stringify(a === undefined ? null : a) !== JSON.stringify(b === undefined ? null : b)) patch[k] = b === undefined ? null : b;
+  });
+  return Object.keys(patch).length ? api.b.patch(path, patch) : Promise.resolve();
 }
 
 // ---------- Verlauf (wie das Protokoll in einem Bildbearbeitungsprogramm) ----------
@@ -192,7 +213,32 @@ async function mutate(api, fn) {
 const TL_MAX = 80;
 const tlKey = (roomId) => `quiz-verlauf:${roomId}`;
 
-function tlLoad(roomId, st) {
+/** Verläufe (und Medien-Zuordnungen) von Räumen, die es nicht mehr gibt, löschen – sonst wird der Gerätespeicher voll. */
+function tlSweep(rooms, keep) {
+  if (!rooms) return;
+  try {
+    const old = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || '';
+      const id = k.startsWith('quiz-verlauf:') ? k.slice(13) : k.startsWith('wbi:quizMedia:') ? k.slice(14) : null;
+      if (id && id !== keep && !rooms[id]) old.push(k);
+    }
+    old.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* Speicher nicht verfügbar – egal */
+  }
+}
+
+const tlForget = (roomId) => {
+  try {
+    localStorage.removeItem(tlKey(roomId));
+  } catch {
+    /* egal */
+  }
+};
+
+function tlLoad(roomId, st, rooms) {
+  tlSweep(rooms, roomId);
   try {
     H.timeline = JSON.parse(localStorage.getItem(tlKey(roomId)) || '[]');
   } catch {
@@ -239,7 +285,10 @@ function noteManual(s0, s1) {
 }
 
 function tlPush(label, st) {
-  H.timeline.push({ id: ++H.tlSeq, at: Date.now(), label: String(label).slice(0, 140), st: JSON.parse(JSON.stringify(st)), man: { ...(H.man || {}) } });
+  // Die Boards ändern sich im Spiel nie – sie werden nicht in jedem Schritt mitgespeichert.
+  // eslint-disable-next-line no-unused-vars
+  const { boards, ...rest } = st;
+  H.timeline.push({ id: ++H.tlSeq, at: Date.now(), label: String(label).slice(0, 140), st: JSON.parse(JSON.stringify(rest)), man: { ...(H.man || {}) } });
   if (H.timeline.length > TL_MAX) H.timeline = H.timeline.slice(-TL_MAX);
   tlSave();
 }
@@ -307,7 +356,7 @@ function tlRestore(api, entry, label, adjust = null) {
   H.buzzRound = null;
   H.buzzDue = null;
   mutate(api, (s) => {
-    const old = JSON.parse(JSON.stringify(entry.st));
+    const old = { ...JSON.parse(JSON.stringify(entry.st)), boards: s.boards };
     // Zeiten laufen von dort weiter, wo sie damals standen; alte Eingaben zählen nicht noch einmal
     const back = { ...Q.resumeAt(old, { shift: Date.now() - entry.at, fresh: usedRounds(old.q, s.q), keep: s }), v: Math.max(s.v || 0, entry.st.v || 0) + 1 };
     return adjust ? adjust(back, s) : back;
@@ -341,6 +390,9 @@ async function putBackFully(api) {
   while (i >= 0 && introHere(H.timeline[i])) i--;
   const done = Q.list(q.results).length || q.solution != null;
   if (done && !(await confirmDialog({ title: 'Frage zurücklegen?', text: 'Alles von dieser Frage wird zurückgenommen – Punkte, Joker, Ergebnis. Das Feld ist wieder offen.', ok: 'Zurücklegen' }))) return;
+  // Während der Rückfrage kann sich etwas getan haben – nur zurücklegen, wenn es noch dieselbe Frage ist.
+  const now0 = cur(api);
+  if (!now0 || !now0.q || now0.q.key !== q.key) return;
   const pre = first > 0 && i >= 0 ? H.timeline[i] : null;
   if (!pre || pre.st.phase !== 'board') return mutate(api, (s) => Q.putBackAll(s));
   // Was du währenddessen unabhängig von der Frage geändert hast, bleibt: Regeln, Punkte von Hand, gelesene Erklärungen.
@@ -414,7 +466,9 @@ function startEngine(api, roomId, room) {
   H.roomId = roomId;
   H.quiz = getQuiz(room.quizId);
   H.st = room.st;
-  tlLoad(roomId, room.st);
+  H.fullWrite = true; // erster Schreibvorgang: der ganze Stand
+  if (api.ctx.dev) window.__quizH = H; // nur im Testmodus (?dev): Spielstand des Hosts zum Vergleichen
+  tlLoad(roomId, room.st, api.ctx.rooms);
   const fileIds = H.quiz ? quizFileIds(H.quiz) : [];
   H.media = { map: loadMediaMap(roomId), ready: 0, total: fileIds.length, busy: fileIds.length > 0, error: '' };
   useLocalFiles(localBlobForMid);
@@ -549,14 +603,16 @@ function revealHints(api, { rest = false } = {}) {
     const question = questionOf(s);
     if (!s.q || !question) return s;
     const src = Q.hintList(question);
+    // einen Hinweis – oder mit rest alle übrigen
     let n = s;
-    do {
-      const i = Q.list(n.q.hints).length;
-      if (!src[i]) break;
+    for (let i = Q.list(n.q.hints).length; src[i]; i = Q.list(n.q.hints).length) {
       const next = Q.revealHint(n, { hint: publicHint(src[i]) });
-      if (next === n) break;
+      if (next === n || !rest) {
+        n = next;
+        break;
+      }
       n = next;
-    } while (rest);
+    }
     return n;
   });
 }
@@ -1097,34 +1153,30 @@ function boardHTML(api, room, st, { mode = 'view' } = {}) {
       const crown = k ? `<span class="cat-king" title="${esc(`${k.uid === api.uid ? 'Du bist' : pname(api, room, k.uid) + ' ist'} Königin/König dieser Kategorie (${k.count} richtig)`)}">${ICON.crown}${esc(k.uid === api.uid ? 'du' : pname(api, room, k.uid))}</span>` : '';
       const qc = mode === 'host' && H.quiz && H.quiz.boards[b] && H.quiz.boards[b].categories[ci];
       const info = qc && String(qc.intro || '').trim() ? `<button class="cat-info" data-action="quiz:intro-show" data-b="${b}" data-c="${ci}" aria-label="Erklärung zu ${esc(c.name)} zeigen" title="Erklärung allen zeigen">?</button>` : '';
-      return `<div class="qcat-head${k ? ' has-king' : ''}"><span data-fitw="17">${esc(c.name)}</span>${crown}${info}</div>`;
+      return `<div class="qcat-head${k ? ' has-king' : ''}"><span data-fitw="css">${esc(c.name)}</span>${crown}${info}</div>`;
     })
     .join('');
   const final = Q.finalActive(st, b);
+  const tile = (cat, c, r) => {
+    const key = Q.tileKey(b, c, r);
+    const filled = r < cat.values.length && cat.filled[r];
+    const used = st.used && st.used[key];
+    if (!filled) return '<div class="tile empty" aria-hidden="true"></div>';
+    if (used) {
+      const by = used.by;
+      const label = by ? (by === api.uid ? 'du' : pname(api, room, by)) : 'niemand';
+      const inner = `${by ? `<span class="swatch ${colorOf(api, room, by)}"></span>` : ''}<span>${esc(label)}</span>`;
+      return mode === 'host'
+        ? `<button class="tile used" data-action="quiz:used-tile" data-key="${key}" aria-label="${esc(cat.name)} ${Q.tileValue(st, b, c, r)}, erledigt">${inner}</button>`
+        : `<div class="tile used">${inner}</div>`;
+    }
+    const v = final ? Q.finalValue(st, Q.tileValue(st, b, c, r)) : Q.tileValue(st, b, c, r);
+    return mode === 'host' || mode === 'pick'
+      ? `<button class="tile open${final ? ' final' : ''}" data-action="${mode === 'host' ? 'quiz:host-pick' : 'quiz:pick'}" data-b="${b}" data-c="${c}" data-r="${r}" aria-label="${esc(cat.name)} für ${v}">${v}</button>`
+      : `<div class="tile open${final ? ' final' : ''}">${v}</div>`;
+  };
   let cells = '';
-  for (let r = 0; r < rows; r++) {
-    board.cats.forEach((cat, c) => {
-      const key = Q.tileKey(b, c, r);
-      const filled = r < cat.values.length && cat.filled[r];
-      const used = st.used && st.used[key];
-      if (!filled) cells += '<div class="tile empty" aria-hidden="true"></div>';
-      else if (used) {
-        const by = used.by;
-        const label = by ? (by === api.uid ? 'du' : pname(api, room, by)) : 'niemand';
-        const inner = `${by ? `<span class="swatch ${colorOf(api, room, by)}"></span>` : ''}<span>${esc(label)}</span>`;
-        cells +=
-          mode === 'host'
-            ? `<button class="tile used" data-action="quiz:used-tile" data-key="${key}" aria-label="${esc(cat.name)} ${Q.tileValue(st, b, c, r)}, erledigt">${inner}</button>`
-            : `<div class="tile used">${inner}</div>`;
-      } else {
-        const v = final ? Q.finalValue(st, Q.tileValue(st, b, c, r)) : Q.tileValue(st, b, c, r);
-        cells +=
-          mode === 'host' || mode === 'pick'
-            ? `<button class="tile open${final ? ' final' : ''}" data-action="${mode === 'host' ? 'quiz:host-pick' : 'quiz:pick'}" data-b="${b}" data-c="${c}" data-r="${r}" aria-label="${esc(cat.name)} für ${v}">${v}</button>`
-            : `<div class="tile open${final ? ' final' : ''}">${v}</div>`;
-      }
-    });
-  }
+  for (let r = 0; r < rows; r++) cells += board.cats.map((cat, c) => tile(cat, c, r)).join('');
   return `<div class="qboard" style="--cols:${cols}">${head}${cells}</div>`;
 }
 
@@ -1777,21 +1829,24 @@ function mediaControlsHTML(api, st, which = 'media') {
   if (m.pending) return which === 'media' ? '<p class="muted small">Die Datei wird noch hochgeladen. Sie erscheint bei allen, sobald sie da ist.</p>' : '';
   const r = readyCount(api, st);
   if (m.kind === 'image') return which === 'media' ? `<p class="muted small">Bild geladen bei ${r.ready} von ${r.total}.</p>` : '';
-  const i = playInfo(api, q, which);
   const w = `data-which="${which}"`;
   const note =
     which === 'media'
       ? `Bereit: ${r.ready} von ${r.total}${!q.play && m.autoplay ? '. Startet von selbst, sobald alle bereit sind.' : ''}`
       : 'Nur du steuerst – bei allen läuft es gleichzeitig.';
+  // Das HTML hängt nur vom Zustand ab, nicht von der laufenden Zeit: So bleiben die Knöpfe beim
+  // Neuzeichnen dieselben (sonst geht ein Klick genau in dem Moment verloren). Stelle, Länge und
+  // Beschriftung zieht updateMediaControls() laufend nach.
+  const playing = !!(q[which === 'sol' ? 'solPlay' : 'play'] && q[which === 'sol' ? 'solPlay' : 'play'].state === 'play');
   return `<div class="media-ctl" data-mctl="${which}">
     <div class="row-wrap">
-      <button class="btn secondary" data-action="quiz:media" ${w} data-op="${i.playing ? 'pause' : 'play'}" data-mtoggle>${toggleLabel(i)}</button>
+      <button class="btn secondary" data-action="quiz:media" ${w} data-op="${playing ? 'pause' : 'play'}" data-mtoggle>${playing ? `${ICON.pause} Pause` : `${ICON.play} Abspielen`}</button>
       <button class="btn ghost" data-action="quiz:media" ${w} data-op="skip" data-d="-5" aria-label="5 Sekunden zurück">−5 s</button>
       <button class="btn ghost" data-action="quiz:media" ${w} data-op="skip" data-d="5" aria-label="5 Sekunden vor">+5 s</button>
       <button class="btn ghost" data-action="quiz:media" ${w} data-op="restart">${ICON.restart} Von vorn</button>
     </div>
-    <div class="media-seek"><input type="range" data-mseek="${which}" min="${i.start}" max="${i.end || i.start + 1}" step="0.1" value="${i.pos}" aria-label="Stelle wählen" ${i.end ? '' : 'hidden'}>
-      <span class="media-pos" data-mpos>${mmss(i.pos)}${i.end ? ` / ${mmss(i.end)}` : ''}</span></div>
+    <div class="media-seek"><input type="range" data-mseek="${which}" min="0" max="1" step="0.1" value="0" aria-label="Stelle wählen" hidden>
+      <span class="media-pos" data-mpos></span></div>
     <span class="muted small">${note}</span></div>`;
 }
 
@@ -1918,7 +1973,6 @@ function buzzStatusHTML(api, room, st, arrivals) {
 
 function hostStageHTML(api, room, st) {
   const q = st.q;
-  const question = questionOf(st);
   const who = (uid) => esc(pname(api, room, uid));
   const skip = '<button class="btn ghost" data-action="quiz:skip">Niemand weiß es</button>';
   // Zurücklegen geht immer – auch nach der Wertung: alles von dieser Frage wird zurückgenommen.
@@ -2125,6 +2179,7 @@ screens['quiz:hostGame'] = {
     setHTML(slot(el, 'qsol'), inQ ? hostSolutionBox(st) : '');
     setHTML(slot(el, 'solmedia'), inQ ? solMediaHTML(st) : '');
     setHTML(slot(el, 'stage'), inQ ? hostJokerNote(api, room, st) + hostStageHTML(api, room, st) : '');
+    if (inQ) updateMediaControls();
     setHTML(slot(el, 'players'), playerRowsHost(api, room, st));
     const last = Q.list(st.history).slice(-1)[0];
     setHTML(slot(el, 'undo'), last ? `<button class="btn ghost" data-action="quiz:undo">Rückgängig: ${esc(historyLabel(api, room, last))}</button>` : '');
@@ -3068,6 +3123,7 @@ async function closeRoom(api, roomId, { silent = false } = {}) {
   api.leaving();
   engineStop();
   forgetMediaMap(roomId);
+  tlForget(roomId);
   await api.b.deleteRoom(roomId).catch(() => toast('Das hat nicht geklappt.'));
 }
 
@@ -3090,6 +3146,7 @@ async function hostQuiz(api, id) {
   for (const [oldId] of mine) {
     if (H.roomId === oldId) engineStop();
     forgetMediaMap(oldId);
+    tlForget(oldId);
     await api.b.deleteRoom(oldId).catch(() => {});
   }
   const roomId = makeId();
@@ -3707,19 +3764,22 @@ const QUIZ = {
       if (!q || q.stage !== 'all') return;
       const k = `${q.key}:${q.attempt}`;
       // Abgabe zurücknehmen: Bis die neue Antwort da ist, wartet die Auswertung auf dich.
-      api.b.sendInput(api.roomId, 'answer', { key: q.key, attempt: q.attempt, retract: true }).then(
-        () => {
-          P.editing[k] = true;
-          delete P.sent[k];
-          api.renderNow();
-          const input = document.querySelector('.answer-input');
-          if (input) {
-            if (!input.value && P.sentRaw[k]) input.value = P.sentRaw[k];
-            input.focus();
-          }
-        },
-        () => toast('Das hat nicht geklappt. Versuch es nochmal.')
-      );
+      // Das Feld erscheint sofort; klappt das Senden nicht, bleibt die alte Abgabe stehen.
+      P.editing[k] = true;
+      const wasSent = P.sent[k];
+      delete P.sent[k];
+      api.renderNow();
+      const input = document.querySelector('.answer-input');
+      if (input) {
+        if (!input.value && P.sentRaw[k]) input.value = P.sentRaw[k];
+        input.focus();
+      }
+      api.b.sendInput(api.roomId, 'answer', { key: q.key, attempt: q.attempt, retract: true }).catch(() => {
+        delete P.editing[k];
+        if (wasSent) P.sent[k] = wasSent;
+        toast('Das hat nicht geklappt. Versuch es nochmal.');
+        api.render();
+      });
     },
     'quiz:pass': async (api) => {
       const room = roomOf(api);

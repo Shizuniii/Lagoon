@@ -67,6 +67,7 @@ export function shuffle(items, rng = Math.random) {
 
 export function cleanText(text, max) {
   return String(text ?? '')
+    // eslint-disable-next-line no-control-regex -- Steuerzeichen sollen hier gerade raus
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

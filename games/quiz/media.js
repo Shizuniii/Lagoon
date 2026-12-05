@@ -146,7 +146,10 @@ async function shrinkImage(file, maxSide = 1600, quality = 0.86) {
   canvas.width = Math.max(1, Math.round(bmp.width * scale));
   canvas.height = Math.max(1, Math.round(bmp.height * scale));
   canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  const encode = (type) => new Promise((res) => canvas.toBlob(res, type, quality));
+  const encode = (type) =>
+    new Promise((res) => {
+      canvas.toBlob(res, type, quality);
+    });
   let blob = await encode('image/webp');
   if (!blob || blob.type !== 'image/webp') blob = await encode('image/jpeg');
   return blob && blob.size < file.size ? blob : file;
@@ -240,7 +243,9 @@ export async function uploadQuizMedia(api, roomId, fileIds, { onProgress, first 
         console.error(err);
         onProgress && onProgress({ ready, total, busy: true, missing, error: 'Eine Datei konnte nicht hochgeladen werden. Prüf deine Verbindung.' });
         todo.push(id);
-        await new Promise((r) => setTimeout(r, 4000));
+        await new Promise((r) => {
+          setTimeout(r, 4000);
+        });
         continue;
       }
     }
@@ -260,7 +265,7 @@ export function startPrefetch(api, roomId) {
   M.off = api.b.watch(`media/${roomId}/files`, (files) => {
     M.meta = files || {};
     Object.entries(M.meta).forEach(([mid, f]) => {
-      if (f && f.done && !M.data.has(mid)) prefetch(api, roomId, mid);
+      if (f && f.done && !M.data.has(mid) && !M.urls.has(mid)) prefetch(api, roomId, mid);
     });
   });
 }
@@ -296,7 +301,10 @@ async function fetchData(api, roomId, mid) {
 
 function waitDone(api, roomId, mid) {
   return new Promise((resolve) => {
-    if (M.meta[mid] && M.meta[mid].done) return resolve();
+    if (M.meta[mid] && M.meta[mid].done) {
+      resolve();
+      return;
+    }
     const off = api.b.watch(`media/${roomId}/files/${mid}/done`, (v) => {
       if (v) {
         off();
@@ -322,8 +330,11 @@ export async function urlForFile(api, roomId, file) {
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(data));
     blob = new Blob([plain], { type: file.mime || '' });
   }
+  if (M.urls.has(file.mid)) return M.urls.get(file.mid); // gleichzeitig schon fertig geworden
   const url = URL.createObjectURL(blob);
   M.urls.set(file.mid, url);
+  // Die verschlüsselte Kopie wird nicht mehr gebraucht – bei großen Videos spart das viel Speicher.
+  M.data.delete(file.mid);
   return url;
 }
 
@@ -393,9 +404,22 @@ function zSet(s, cx = window.innerWidth / 2, cy = window.innerHeight / 2) {
   zApply();
 }
 
+/** Offene große Ansicht – oder null. Ist das Medium inzwischen ersetzt (Frage vorbei), wird aufgeräumt. */
+function zBox() {
+  if (Z.box && !Z.box.isConnected) zoomClose();
+  return Z.box;
+}
+
+function onWheel(e) {
+  if (!zBox()) return;
+  e.preventDefault();
+  zSet(Z.s * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+}
+
 export function zoomOpen(box) {
   if (!box || Z.box === box) return;
   zoomClose();
+  document.addEventListener('wheel', onWheel, { passive: false });
   const ph = document.createElement('div');
   ph.className = 'zoom-ph';
   ph.style.height = `${box.offsetHeight}px`;
@@ -420,6 +444,7 @@ export function zoomOpen(box) {
 export function zoomClose() {
   const box = Z.box;
   if (!box) return;
+  document.removeEventListener('wheel', onWheel, { passive: false });
   box.classList.remove('zoomed');
   const el = box.querySelector('[data-mel]');
   if (el) el.style.transform = '';
@@ -435,7 +460,7 @@ export function zoomClose() {
 if (typeof document !== 'undefined') {
   document.addEventListener('click', (e) => {
     const op = e.target.closest && e.target.closest('[data-zop]');
-    if (op && Z.box) {
+    if (op && zBox()) {
       e.preventDefault();
       e.stopPropagation();
       const k = op.dataset.zop;
@@ -452,7 +477,7 @@ if (typeof document !== 'undefined') {
     }
     // Ein Bild (oder ein Video ohne eigene Knöpfe) anklicken öffnet die große Ansicht
     const media = e.target.closest && e.target.closest('.qmedia.image img[data-mel], .qmedia.video[data-native="0"] video[data-mel]');
-    if (media && !Z.box) {
+    if (media && !zBox()) {
       zoomOpen(media.closest('.qmedia'));
       return;
     }
@@ -460,27 +485,18 @@ if (typeof document !== 'undefined') {
     if (Z.box && e.target === Z.box && Z.s === 1 && !Z.moved) zoomClose();
   });
   document.addEventListener('keydown', (e) => {
-    if (!Z.box) return;
+    if (!zBox()) return;
     if (e.key === 'Escape') zoomClose();
     else if (e.key === '+' || e.key === '=') zSet(Z.s * 1.5);
     else if (e.key === '-') zSet(Z.s / 1.5);
     else if (e.key === '0') zSet(1);
   });
   document.addEventListener('dblclick', (e) => {
-    if (!Z.box || !Z.box.contains(e.target) || e.target.closest('.zoom-bar')) return;
+    if (!zBox() || !Z.box.contains(e.target) || e.target.closest('.zoom-bar')) return;
     zSet(Z.s > 1.01 ? 1 : 2.5, e.clientX, e.clientY);
   });
-  document.addEventListener(
-    'wheel',
-    (e) => {
-      if (!Z.box) return;
-      e.preventDefault();
-      zSet(Z.s * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
-    },
-    { passive: false }
-  );
   document.addEventListener('pointerdown', (e) => {
-    if (!Z.box || !Z.box.contains(e.target) || e.target.closest('.zoom-bar')) return;
+    if (!zBox() || !Z.box.contains(e.target) || e.target.closest('.zoom-bar')) return;
     Z.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     Z.moved = false;
     if (Z.ptrs.size === 2) {

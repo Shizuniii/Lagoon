@@ -321,6 +321,7 @@ export function deleteQuiz(id) {
 
 /** Als Datei: eigene Medien werden mit eingepackt, damit der Import auf einem anderen Gerät klappt. */
 export async function exportQuiz(quiz) {
+  // eslint-disable-next-line no-unused-vars -- id und updatedAt gehören nicht in die Datei
   const { id, updatedAt, ...rest } = quiz;
   const files = {};
   for (const fid of quizFileIds(quiz)) {
