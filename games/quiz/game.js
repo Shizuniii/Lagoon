@@ -22,6 +22,12 @@ const NAME = 'Quizwand';
 // ---------- lokaler Zustand ----------
 
 const H = {
+  timeline: [], // Verlauf des Hosts: [{ id, at, label, st }] – jeder Stand, zu dem du zurückspringen kannst
+  tlSeq: 0,
+  tlLabel: null, // feste Beschriftung für den nächsten Eintrag (z. B. beim Zurückspringen)
+  tlManual: false, // die nächste Änderung ist eine von Hand (Punkte auf der Spielerkarte)
+  tlSkip: false, // die nächste Änderung ist nur ein Zwischenschritt (kein eigener Eintrag im Verlauf)
+  man: {}, // Summe der Punkte, die von Hand geändert wurden (je Person)
   roomId: null,
   quiz: null,
   st: null,
@@ -56,6 +62,9 @@ const P = {
   choice: null,
   choiceKey: null,
   sent: {},
+  sentText: {}, // was ich abgegeben habe (zum Anzeigen und Ändern)
+  sentRaw: {}, // genau so, wie ich es getippt habe (kommt beim Ändern wieder ins Feld)
+  editing: {}, // Abgabe wird gerade geändert
   lastResultKey: null,
   lastTurnAlert: null,
   hostData: null,
@@ -124,6 +133,8 @@ function activeRules(st) {
   if (r.earlyLock) out.push(RULE_TEXT.earlyLock);
   if (r.answerTime) out.push(`${r.answerTime} Sekunden Antwortzeit`);
   if (r.teamSplit) out.push('Team-Fragen: Die Punkte werden im Team geteilt');
+  out.push(r.pickBy === 'turn' ? 'Wer dran ist, öffnet die Frage selbst' : 'Wer dran ist, sagt das Feld an – geöffnet wird es vom Host');
+  if (r.penalty && r.penalty !== 'none') out.push(r.estPenalty ? 'Schätzfragen können Minuspunkte geben – ihr dürft dort auch passen' : 'Schätzfragen geben keine Minuspunkte');
   if (r.finalN > 0) out.push(`Endspurt: Die letzten ${r.finalN} Fragen jedes Boards zählen ${Q.finalText(st)}`);
   if (r.kingBonus > 0) out.push(`Königin/König der Kategorie: ${r.kingBonus} Bonuspunkte am Ende für die meisten richtigen Antworten in einer fertigen Kategorie`);
   const after = { buzzer: 'Nach falscher Antwort: Buzzer für alle', next: 'Nach falscher Antwort: nächste Person', none: 'Nach falscher Antwort: Frage ist weg' };
@@ -152,12 +163,21 @@ function answerInputs(q) {
 }
 
 async function mutate(api, fn) {
+  const manual = H.tlManual;
+  const skip = H.tlSkip;
+  const fixedLabel = H.tlLabel;
+  H.tlManual = false;
+  H.tlSkip = false;
+  H.tlLabel = null;
   const s0 = cur(api);
   if (!s0) return;
   const next = fn(s0);
   const s1 = next && Q.fillAnswers(next, answerInputs(next.q));
   if (!s1 || s1 === s0) return;
+  if (manual) noteManual(s0, s1);
   H.st = s1;
+  const label = fixedLabel || describeChange(api, s0, s1);
+  if (label && !skip) tlPush(label, s1);
   api.render();
   try {
     await api.b.write(`rooms/${H.roomId}/st`, s1);
@@ -165,6 +185,182 @@ async function mutate(api, fn) {
     console.error(err);
     toast('Spielstand konnte nicht gespeichert werden. Prüf deine Verbindung.');
   }
+}
+
+// ---------- Verlauf (wie das Protokoll in einem Bildbearbeitungsprogramm) ----------
+
+const TL_MAX = 80;
+const tlKey = (roomId) => `quiz-verlauf:${roomId}`;
+
+function tlLoad(roomId, st) {
+  try {
+    H.timeline = JSON.parse(localStorage.getItem(tlKey(roomId)) || '[]');
+  } catch {
+    H.timeline = [];
+  }
+  if (!Array.isArray(H.timeline)) H.timeline = [];
+  H.tlSeq = H.timeline.reduce((m, e) => Math.max(m, e.id || 0), 0);
+  const last = H.timeline[H.timeline.length - 1];
+  H.man = { ...((last && last.man) || {}) };
+  if (st && !H.timeline.length) tlPush('Spielstand beim Öffnen', st);
+}
+
+let tlSaveTimer = null;
+function tlSave() {
+  clearTimeout(tlSaveTimer);
+  tlSaveTimer = setTimeout(() => {
+    const roomId = H.roomId;
+    if (!roomId) return;
+    for (let tries = 0; tries < 4; tries++) {
+      try {
+        localStorage.setItem(tlKey(roomId), JSON.stringify(H.timeline));
+        return;
+      } catch {
+        // Speicher voll: ältere Hälfte weglassen
+        H.timeline = H.timeline.slice(Math.floor(H.timeline.length / 2));
+      }
+    }
+  }, 300);
+}
+
+/**
+ * Von Hand geänderte Punkte (Spielerkarte, Rückgängig davon) laufen in einer eigenen Summe mit.
+ * So bleiben sie erhalten, wenn eine Frage zurückgelegt wird, die währenddessen offen war.
+ */
+function noteManual(s0, s1) {
+  const a = s0.scores || {};
+  const b = s1.scores || {};
+  const man = { ...(H.man || {}) };
+  Object.keys({ ...a, ...b }).forEach((u) => {
+    const d = (b[u] || 0) - (a[u] || 0);
+    if (d) man[u] = (man[u] || 0) + d;
+  });
+  H.man = man;
+}
+
+function tlPush(label, st) {
+  H.timeline.push({ id: ++H.tlSeq, at: Date.now(), label: String(label).slice(0, 140), st: JSON.parse(JSON.stringify(st)), man: { ...(H.man || {}) } });
+  if (H.timeline.length > TL_MAX) H.timeline = H.timeline.slice(-TL_MAX);
+  tlSave();
+}
+
+const fmtSigned = (n) => (n > 0 ? `+${n}` : String(n));
+
+/** Was hat sich geändert? Kurz beschrieben für den Verlauf – null bei Kleinkram (z. B. jemand hat abgegeben). */
+function describeChange(api, a, b) {
+  const room = roomOf(api);
+  const nm = (u) => (room && u ? pname(api, room, u) : u || '?');
+  const tile = (q) => (q ? `${q.cat} ${q.value}` : '');
+  const qa = a.q;
+  const qb = b.q;
+  const same = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
+  if (b.phase !== a.phase) {
+    if (b.phase === 'question' && qb) return qb.stage === 'joker' ? `Frage gewählt: ${tile(qb)}` : `Frage geöffnet: ${tile(qb)}`;
+    if (b.phase === 'board' && a.phase === 'lobby') return 'Spiel gestartet';
+    if (b.phase === 'board' && a.phase === 'question') return qa && qa.stage === 'closed' ? `Zurück zum Board (nach ${tile(qa)})` : `Frage zurückgelegt: ${tile(qa)}`;
+    if (b.phase === 'duel') return 'Spielende – Duelle';
+    if (b.phase === 'end') return 'Spiel beendet';
+    if (b.phase === 'board') return 'Weitergespielt';
+    if (b.phase === 'lobby') return 'Zurück in die Lobby';
+  }
+  if (b.intro && !a.intro) return `Erklärung gezeigt: ${b.intro.cat}`;
+  if (a.intro && !b.intro && !b.q) return `Erklärung geschlossen: ${a.intro.cat}`;
+  if (qa && qb && qa.key === qb.key && qa.stage !== qb.stage) {
+    if (qa.stage === 'joker') return `Frage aufgedeckt: ${tile(qb)}`;
+    const text = {
+      buzz: 'Buzzer offen',
+      relay: `${nm(qb.relay && qb.relay.presser)} hat gebuzzert`,
+      answer: `${nm(qb.answering)} antwortet`,
+      review: 'Zur Auswertung',
+      closed: 'Frage gewertet',
+    }[qb.stage];
+    if (text) return `${text} (${tile(qb)})`;
+  }
+  const changed = Q.list(b.order).filter((u) => ((a.scores || {})[u] || 0) !== ((b.scores || {})[u] || 0));
+  if (changed.length) return `Punkte: ${changed.map((u) => `${nm(u)} ${fmtSigned(((b.scores || {})[u] || 0) - ((a.scores || {})[u] || 0))}`).join(', ')}`;
+  if (qa && qb && !qa.timeUp && qb.timeUp) return `Zeit um (${tile(qb)})`;
+  if (qa && qb && !same(qa.hints, qb.hints)) return `Hinweis aufgedeckt (${tile(qb)})`;
+  if (qa && qb && qa.solution == null && qb.solution != null) return `Lösung gezeigt (${tile(qb)})`;
+  if (!same(a.rules, b.rules) || a.afterWrong !== b.afterWrong) return 'Regel geändert';
+  if (!same(a.teams, b.teams)) return 'Teams geändert';
+  if (!same(a.jokers, b.jokers) || !same(a.duelJ, b.duelJ)) return 'Joker geändert';
+  if (a.board !== b.board) return 'Board gewechselt';
+  if (!same(a.used, b.used)) return 'Feld wieder geöffnet';
+  if (!same(a.order, b.order)) return 'Reihenfolge geändert';
+  if (a.turn !== b.turn) return `${nm(b.turn)} ist dran`;
+  if (!!a.duel !== !!b.duel || (a.duel && b.duel && a.duel.stage !== b.duel.stage)) return b.duel ? `Duell: ${nm(b.duel.a)} gegen ${nm(b.duel.b)}` : 'Duell beendet';
+  return null;
+}
+
+/**
+ * Zu einem früheren Stand zurückspringen. adjust: den Stand vorher noch anpassen
+ * (beim Zurücklegen einer Frage: Regeln und Punkte von Hand bleiben).
+ */
+function tlRestore(api, entry, label, adjust = null) {
+  if (!entry) return;
+  H.verdicts = {};
+  H.custom = {};
+  H.reviewKey = null;
+  if (!adjust) H.man = { ...(entry.man || {}) };
+  H.tlLabel = label || `Zurückgesprungen zu: ${entry.label}`;
+  H.arrivals = new Map();
+  H.buzzRound = null;
+  H.buzzDue = null;
+  mutate(api, (s) => {
+    const old = JSON.parse(JSON.stringify(entry.st));
+    // Zeiten laufen von dort weiter, wo sie damals standen; alte Eingaben zählen nicht noch einmal
+    const back = { ...Q.resumeAt(old, { shift: Date.now() - entry.at, fresh: usedRounds(old.q, s.q), keep: s }), v: Math.max(s.v || 0, entry.st.v || 0) + 1 };
+    return adjust ? adjust(back, s) : back;
+  });
+}
+
+/** Größte schon benutzte Buzzer- und Antwortnummer einer Frage (aus den Eingaben und dem jetzigen Stand). */
+function usedRounds(q, nowQ) {
+  if (!q) return null;
+  let buzzId = nowQ && nowQ.key === q.key ? (nowQ.buzz && nowQ.buzz.id) || 0 : 0;
+  let attempt = nowQ && nowQ.key === q.key ? nowQ.attempt || 0 : 0;
+  Object.values(H.inputs || {}).forEach((inp) => {
+    if (!inp) return;
+    if (inp.buzz && inp.buzz.key === q.key) buzzId = Math.max(buzzId, Number(inp.buzz.id) || 0);
+    ['answer', 'draft'].forEach((ch) => {
+      if (inp[ch] && inp[ch].key === q.key) attempt = Math.max(attempt, Number(inp[ch].attempt) || 0);
+    });
+  });
+  return { buzzId, attempt };
+}
+
+/** Frage zurücklegen, als wäre sie nie gewählt worden: Stand vor der Wahl (auch vor der Erklärung). */
+async function putBackFully(api) {
+  const st = cur(api);
+  const q = st && st.q;
+  if (!q) return;
+  const first = H.timeline.findIndex((e) => e.st.q && e.st.q.key === q.key);
+  // Stand vor der Wahl – auch vor der Erklärung dieses Felds
+  const introHere = (e) => !e.st.q && e.st.intro && e.st.intro.b === q.b && e.st.intro.c === q.c && e.st.intro.r === q.r;
+  let i = first - 1;
+  while (i >= 0 && introHere(H.timeline[i])) i--;
+  const done = Q.list(q.results).length || q.solution != null;
+  if (done && !(await confirmDialog({ title: 'Frage zurücklegen?', text: 'Alles von dieser Frage wird zurückgenommen – Punkte, Joker, Ergebnis. Das Feld ist wieder offen.', ok: 'Zurücklegen' }))) return;
+  const pre = first > 0 && i >= 0 ? H.timeline[i] : null;
+  if (!pre || pre.st.phase !== 'board') return mutate(api, (s) => Q.putBackAll(s));
+  // Was du währenddessen unabhängig von der Frage geändert hast, bleibt: Regeln, Punkte von Hand, gelesene Erklärungen.
+  const preMan = pre.man || {};
+  const carry = {};
+  Object.keys({ ...(H.man || {}), ...preMan }).forEach((u) => {
+    const d = ((H.man || {})[u] || 0) - (preMan[u] || 0);
+    if (d) carry[u] = d;
+  });
+  tlRestore(api, pre, `Frage zurückgelegt: ${q.cat} ${q.value}`, (back, now) => {
+    const scores = { ...(back.scores || {}) };
+    Object.keys(carry).forEach((u) => (scores[u] = (scores[u] || 0) + carry[u]));
+    return {
+      ...back,
+      scores,
+      ...(now.rules ? { rules: now.rules } : {}),
+      ...(now.afterWrong ? { afterWrong: now.afterWrong } : {}),
+      ...(now.introSeen ? { introSeen: now.introSeen } : {}),
+    };
+  });
 }
 
 // Nur ein Fenster pro Gerät darf einen Raum moderieren – zwei Spielleitungen würden sich
@@ -218,6 +414,7 @@ function startEngine(api, roomId, room) {
   H.roomId = roomId;
   H.quiz = getQuiz(room.quizId);
   H.st = room.st;
+  tlLoad(roomId, room.st);
   const fileIds = H.quiz ? quizFileIds(H.quiz) : [];
   H.media = { map: loadMediaMap(roomId), ready: 0, total: fileIds.length, busy: fileIds.length > 0, error: '' };
   useLocalFiles(localBlobForMid);
@@ -472,6 +669,22 @@ function windowFor(api, st) {
   return Q.buzzWindow(ids.map((u) => api.rttOf(u)).filter((x) => x != null));
 }
 
+/** Feld gewählt: Erst die Erklärung der Kategorie (falls fällig), dann die Frage. */
+function pickFlow(api, b, c, r, pickAt = null) {
+  if (!H.quiz) return toast('Dieses Quiz liegt nicht auf diesem Gerät. Öffne den Raum auf dem Gerät, auf dem du es erstellt hast.');
+  const st = cur(api);
+  const cat = H.quiz.boards[b] && H.quiz.boards[b].categories[c];
+  if (st && cat && Q.introDue(st, b, c, cat.intro)) {
+    const question = effQuestion(b, c, r);
+    if (question) publicMedia(question.media); // Datei schon hochladen, während alle lesen
+    return mutate(api, (s) => {
+      const n = Q.showIntro(s, { b, c, r, text: cat.intro, now: api.b.now() });
+      return pickAt ? (n !== s ? { ...n, lastPickAt: pickAt } : { ...s, lastPickAt: pickAt, v: (s.v || 0) + 1 }) : n;
+    });
+  }
+  revealTile(api, b, c, r, pickAt);
+}
+
 function revealTile(api, b, c, r, pickAt = null) {
   if (!H.quiz) return toast('Dieses Quiz liegt nicht auf diesem Gerät. Öffne den Raum auf dem Gerät, auf dem du es erstellt hast.');
   const question = effQuestion(b, c, r);
@@ -531,11 +744,11 @@ function processInputs(api) {
       if (ans) st = Q.duelAnswered(st, uid, ans);
     });
   }
-  // Feldwahl der Person, die dran ist
-  if (st.phase === 'board' && st.turn) {
+  // Feldwahl der Person, die dran ist – nur, wenn du das in den Regeln erlaubt hast
+  if (st.phase === 'board' && st.turn && st.rules && st.rules.pickBy === 'turn') {
     const pick = H.inputs[st.turn] && H.inputs[st.turn].pick;
     if (pick && (pick.at || 0) > (st.lastPickAt || 0)) {
-      if (Q.canPick(st, pick.b, pick.c, pick.r)) return revealTile(api, pick.b, pick.c, pick.r, pick.at);
+      if (Q.canPick(st, pick.b, pick.c, pick.r)) return pickFlow(api, pick.b, pick.c, pick.r, pick.at);
       st = { ...st, lastPickAt: pick.at, v: (st.v || 0) + 1 };
     }
   }
@@ -544,11 +757,25 @@ function processInputs(api) {
     order.forEach((uid) => {
       const ans = H.inputs[uid] && H.inputs[uid].answer;
       if (!ans || ans.key !== st.q.key || ans.attempt !== st.q.attempt) return;
+      if (ans.retract === true) {
+        // „Antwort ändern“: Abgabe zurückgenommen, bis die neue kommt
+        const before = st;
+        st = Q.retract(st, uid);
+        if (st !== before) delete H.locked[`${st.q.key}:${uid}`];
+        return;
+      }
       const before = st;
       st = Q.receiveAnswer(st, uid, ans);
       if (st !== before && st.q.mode === 'all') {
         const k = `${st.q.key}:${uid}`;
         if (!H.locked[k]) H.locked[k] = ans;
+      } else if (st === before && st.q.mode === 'all' && st.q.stage === 'all' && !st.q.timeUp && st.q.given && st.q.given[uid]) {
+        // Abgabe geändert, solange noch nicht alle abgegeben haben: die neue zählt
+        const k = `${st.q.key}:${uid}`;
+        if (H.locked[k] && JSON.stringify(H.locked[k]) !== JSON.stringify(ans)) {
+          H.locked[k] = ans;
+          st = Q.resubmit(st, uid);
+        }
       }
     });
   }
@@ -641,10 +868,17 @@ function syncBuzzer(api, room) {
   const st = room && room.st;
   const q = st && st.q;
   const round = q && q.stage === 'buzz' && q.buzz ? `${q.key}:${q.buzz.id}` : null;
-  if (round === P.round) return;
+  // Gleiche Runde, aber neue Öffnungszeit (Ton/Video läuft jetzt, Host hat „Jetzt öffnen“ getippt):
+  // nur den Öffnungs-Zeitpunkt neu planen. Vorher blieb hier die alte Wartezeit (bis zu 60 s) stehen.
+  if (round && round === P.round) {
+    if (P.open || P.openAt === q.buzz.openAt) return;
+  } else {
+    clearTimeout(P.openTimer);
+    Object.assign(P, { round, open: false, shownAt: null, pressed: false, reaction: null, tooEarly: false, lockUntil: 0 });
+    if (!round) return;
+  }
   clearTimeout(P.openTimer);
-  Object.assign(P, { round, open: false, shownAt: null, pressed: false, reaction: null, tooEarly: false, lockUntil: 0 });
-  if (!round) return;
+  P.openAt = q.buzz.openAt;
   const eligible = Q.eligibleForBuzz(st).includes(api.uid);
   const delay = Math.max(0, q.buzz.openAt - api.b.now());
   P.openTimer = setTimeout(() => {
@@ -779,6 +1013,8 @@ const teamNo = (st, uid) => {
   return t ? Q.teamIndex(st, t.id) + 1 : 0;
 };
 const teamTag = (st, uid) => {
+  const live = Q.teamsOf(st).fixed || (st.phase === 'question' && st.q && st.q.team && st.q.stage !== 'closed');
+  if (!live) return '';
   const n = teamNo(st, uid);
   return n ? `<span class="team-tag t${((n - 1) % 6) + 1}" title="Team ${n}">${n}</span>` : '';
 };
@@ -859,7 +1095,9 @@ function boardHTML(api, room, st, { mode = 'view' } = {}) {
     .map((c, ci) => {
       const k = kings.find((x) => x.c === ci);
       const crown = k ? `<span class="cat-king" title="${esc(`${k.uid === api.uid ? 'Du bist' : pname(api, room, k.uid) + ' ist'} Königin/König dieser Kategorie (${k.count} richtig)`)}">${ICON.crown}${esc(k.uid === api.uid ? 'du' : pname(api, room, k.uid))}</span>` : '';
-      return `<div class="qcat-head${k ? ' has-king' : ''}"><span data-fitw="17">${esc(c.name)}</span>${crown}</div>`;
+      const qc = mode === 'host' && H.quiz && H.quiz.boards[b] && H.quiz.boards[b].categories[ci];
+      const info = qc && String(qc.intro || '').trim() ? `<button class="cat-info" data-action="quiz:intro-show" data-b="${b}" data-c="${ci}" aria-label="Erklärung zu ${esc(c.name)} zeigen" title="Erklärung allen zeigen">?</button>` : '';
+      return `<div class="qcat-head${k ? ' has-king' : ''}"><span data-fitw="17">${esc(c.name)}</span>${crown}${info}</div>`;
     })
     .join('');
   const final = Q.finalActive(st, b);
@@ -1005,7 +1243,9 @@ function qhintsHTML(st, { host = false, question = null } = {}) {
 const givenText = (q, g) =>
   !g
     ? ''
-    : g.timeout
+    : g.pass
+      ? 'antwortet nicht'
+      : g.timeout
       ? 'Zeit abgelaufen'
       : g.num != null
         ? `${Q.fmtNumber(g.num)}${q.unit ? ' ' + q.unit : ''}`
@@ -1033,8 +1273,16 @@ function estimateListHTML(api, room, st) {
 function solutionHTML(api, room, st) {
   const q = st.q;
   if (q.solution == null) return '';
-  return `<div class="solution-box"><p class="solution">Lösung: <strong>${esc(q.solution)}</strong></p>${estimateListHTML(api, room, st)}
-    ${q.solMedia && !q.solMedia.pending ? mediaHTML(q.solMedia, { key: q.key + '-sol', label: 'zur Lösung' }) : ''}</div>`;
+  // Das Medium zur Lösung steht in einem eigenen Bereich (solMediaHTML), der sich nicht ständig neu aufbaut –
+  // sonst startet das Video bei jedem Neuzeichnen neu (das war das Springen beim Host).
+  return `<div class="solution-box"><p class="solution">Lösung: <strong>${esc(q.solution)}</strong></p>${estimateListHTML(api, room, st)}</div>`;
+}
+
+/** Medium zur Lösung – eigener, gleichbleibender Bereich. */
+function solMediaHTML(st) {
+  const q = st.q;
+  if (!q || q.solution == null || !q.solMedia || q.solMedia.pending) return '';
+  return `<div class="sol-media"><p class="sol-media-label">Zur Lösung</p>${mediaHTML(q.solMedia, { key: q.key + '-sol', label: 'zur Lösung' })}</div>`;
 }
 
 function resultsHTML(api, room, st) {
@@ -1345,7 +1593,7 @@ function hostNotice(api) {
 }
 
 function rulesHTML(st) {
-  const r = st.rules || Q.DEFAULT_RULES;
+  const r = { ...Q.DEFAULT_RULES, ...(st.rules || {}) };
   const seg = (rule, value, label) =>
     `<button class="seg${r[rule] === value ? ' on' : ''}" data-action="quiz:rule" data-rule="${rule}" data-value="${value}" aria-pressed="${r[rule] === value}">${label}</button>`;
   const sw = (rule, label) =>
@@ -1362,7 +1610,13 @@ function rulesHTML(st) {
     ${sw('earlyLock', 'Frühstarter am Buzzer kurz sperren')}
     <div class="stack-tight"><span class="field-label">Antwortzeit</span>
       <div class="segmented">${[0, 10, 20, 30].map((s) => seg('answerTime', s, s ? `${s} s` : 'Aus')).join('')}</div></div>
-    ${sw('teamSplit', 'Team-Fragen: Punkte im Team teilen (sonst bekommt jedes Mitglied die vollen Punkte)')}
+    <div class="stack-tight"><span class="field-label">Wer öffnet die Fragen?</span>
+      <div class="segmented">${seg('pickBy', 'host', 'Nur ich')}${seg('pickBy', 'turn', 'Wer dran ist')}</div></div>
+    <div class="stack-tight"><span class="field-label">Erklärung einer Kategorie (falls im Editor geschrieben)</span>
+      <div class="segmented">${seg('intros', 'first', 'Vor der ersten Frage')}${seg('intros', 'always', 'Vor jeder Frage')}${seg('intros', 'off', 'Nie')}</div></div>
+    ${sw('estPenalty', 'Schätzfragen können Minuspunkte geben (dann dürfen alle auch passen)')}
+    ${sw('timeUpAuto', 'Zeit um: Frage sofort beenden (sonst entscheidest du)')}
+    ${quizUsesTeams(H.quiz) || Q.teamsOf(st).fixed ? sw('teamSplit', 'Team-Fragen: Punkte im Team teilen (sonst bekommt jedes Mitglied die vollen Punkte)') : ''}
     <div class="stack-tight"><span class="field-label">Endspurt – die letzten Fragen jedes Boards zählen mehr</span>
       <div class="segmented">${[0, 2, 3, 5, 10].map((n) => seg('finalN', n, n ? `letzte ${n}` : 'Aus')).join('')}</div>
       ${
@@ -1437,7 +1691,9 @@ screens['quiz:hostLobby'] = {
     setHTML(slot(el, 'players'), playerRowsHost(api, room, st));
     setHTML(slot(el, 'rules'), rulesHTML(st));
     setHTML(slot(el, 'jokers'), jokerSetHTML(st));
-    setHTML(slot(el, 'teams'), teamsPanelHTML(api, room, st));
+    const teamSec = slot(el, 'teams').closest('section');
+    teamSec.hidden = !teamsShown(st);
+    setHTML(slot(el, 'teams'), teamSec.hidden ? '' : teamsPanelHTML(api, room, st));
     setHTML(slot(el, 'mtest-media'), mediaTestMediaHTML(st));
     setHTML(slot(el, 'mtest'), mediaTestHostHTML(api, room, st));
     syncTestMedia(api, st);
@@ -1597,12 +1853,85 @@ if (typeof document !== 'undefined') {
   }, 250);
 }
 
+/** Verlauf: jeder Schritt, neueste zuerst – mit „Hierhin zurück“. */
+function timelineHTML() {
+  const list = H.timeline.slice().reverse();
+  if (!list.length) return '<p class="muted small">Noch keine Schritte.</p>';
+  const time = (t) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return `<p class="muted small">Tipp auf einen Schritt, um das Spiel für alle auf genau diesen Stand zurückzusetzen – Punkte, Joker, Board, Frage. Der jetzige Stand bleibt im Verlauf, du kannst also auch wieder vorspringen.</p>
+    <ol class="timeline">${list
+      .map(
+        (e, i) => `<li${i === 0 ? ' class="now"' : ''}><span class="tl-time">${time(e.at)}</span><span class="tl-label">${esc(e.label)}</span>${
+          i === 0 ? '<span class="tl-now">jetzt</span>' : `<button class="btn ghost small" data-action="quiz:tl-restore" data-id="${e.id}">Hierhin zurück</button>`
+        }</li>`
+      )
+      .join('')}</ol>`;
+}
+
+/** Erklärung einer Kategorie – für alle, bevor die Frage (und die Joker-Runde) kommt. */
+function introHTML(api, room, st, { host = false } = {}) {
+  const i = st.intro;
+  const paras = String(i.text || '')
+    .split(/\n{2,}/)
+    .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+  const sub = i.only ? 'So funktioniert diese Kategorie' : `Neue Kategorie – gleich kommt die Frage für ${i.value}`;
+  const actions = host
+    ? i.only
+      ? '<div class="row-wrap"><button class="btn primary" data-action="quiz:intro-back">Schließen</button></div>'
+      : `<div class="row-wrap"><button class="btn primary big" data-action="quiz:intro-go">Weiter zur Frage</button><button class="btn ghost" data-action="quiz:intro-back">Abbrechen – zurück zum Board</button></div>
+        <p class="muted small">Die Joker-Runde kommt erst nach der Erklärung.</p>`
+    : `<p class="muted small">${esc(hostName(api, room))} geht gleich weiter.</p>`;
+  return `<section class="intro-card"><p class="intro-sub">${esc(sub)}</p><h2 class="intro-title">${esc(i.cat)}</h2><div class="intro-text">${paras}</div>${actions}</section>`;
+}
+
+/** Teams nur zeigen, wenn es im Quiz wirklich um Teams geht (oder sie fest sind). */
+function teamsShown(st) {
+  return Q.teamsOf(st).fixed || (st.q && !!st.q.team) || quizUsesTeams(H.quiz);
+}
+
+function quizUsesTeams(quiz) {
+  if (!quiz) return false;
+  return quiz.boards.some(
+    (b) => b.fixedTeams || Q.isTeamKind(b.team) || b.categories.some((c) => Q.isTeamKind(c.team) || c.questions.some((q) => Q.isTeamKind(q.team)))
+  );
+}
+
+/** Host beim Buzzer: Wer kann noch buzzern, wer hat schon, wer setzt aus? */
+function buzzStatusHTML(api, room, st, arrivals) {
+  const q = st.q;
+  const tried = q.tried || {};
+  const pressed = new Map(arrivals.map((a) => [a.uid, a.reaction]));
+  const can = Q.eligibleForBuzz(st);
+  const rows = Q.list(st.order).map((u) => {
+    let tag;
+    if (pressed.has(u)) tag = `<span class="bz-tag done">gedrückt ${fmtSeconds(pressed.get(u))}</span>`;
+    else if (Q.sitsOut(st, u)) tag = '<span class="bz-tag out">setzt aus</span>';
+    else if (tried[u]) tag = '<span class="bz-tag out">hat schon geantwortet</span>';
+    else if (!api.isOnline(u)) tag = '<span class="bz-tag wait">offline</span>';
+    else tag = '<span class="bz-tag wait">kann buzzern</span>';
+    return `<li><span class="swatch ${colorOf(api, room, u)}"></span>${esc(pname(api, room, u))}${tag}</li>`;
+  });
+  const n = can.filter((u) => !pressed.has(u)).length;
+  return `<p class="muted small">${n ? `${n} ${n === 1 ? 'Person kann' : 'Personen können'} noch buzzern.` : 'Niemand kann mehr buzzern.'}</p><ul class="buzz-status">${rows.join('')}</ul>`;
+}
+
 function hostStageHTML(api, room, st) {
   const q = st.q;
   const question = questionOf(st);
   const who = (uid) => esc(pname(api, room, uid));
   const skip = '<button class="btn ghost" data-action="quiz:skip">Niemand weiß es</button>';
-  const putBack = Q.list(q.results).length ? '' : '<button class="btn ghost" data-action="quiz:put-back">Frage zurücklegen</button>';
+  // Zurücklegen geht immer – auch nach der Wertung: alles von dieser Frage wird zurückgenommen.
+  const putBack = '<button class="btn ghost" data-action="quiz:put-back" title="Als wäre die Frage nie gewählt worden">Frage zurücklegen</button>';
+  // Zeit um: Buzzer und Eingaben sind zu – du entscheidest.
+  const timeUp = q.timeUp
+    ? `<div class="time-up"><p class="stage-title">${ICON.timer} Zeit um!</p>
+        <p class="muted small">${q.stage === 'buzz' ? 'Niemand kann mehr buzzern.' : 'Niemand kann mehr abgeben.'} Wie geht es weiter?</p>
+        <div class="row-wrap"><button class="btn primary" data-action="quiz:time-end">${q.stage === 'buzz' ? 'Frage beenden – niemand hat sie' : 'Zur Auswertung'}</button>
+          <button class="btn secondary" data-action="quiz:timer" data-op="add" data-s="10">+10 s</button>
+          <button class="btn secondary" data-action="quiz:timer" data-op="add" data-s="20">+20 s</button>
+          <button class="btn ghost" data-action="quiz:timer" data-op="stop">Ohne Timer weiter</button></div></div>`
+    : '';
   if (q.stage === 'joker') {
     const j = q.joker;
     const status = (uid) => {
@@ -1636,9 +1965,10 @@ function hostStageHTML(api, room, st) {
       q.deadline ? ` <span class="countdown" data-until="${q.deadline}"></span>` : ''
     }</p>${relay}${buzzTimesHTML(api, room, st)}
       <p class="muted small">Kommt die Antwort im Discord, entscheide direkt. Tippt ${who(q.answering)} sie ein, siehst du gleich einen Vorschlag.</p>
+      ${timeUp}
       <div class="judge-row"><button class="btn judge ok" data-action="quiz:quick" data-ok="1">${ICON.check} Richtig</button>
         <button class="btn judge no" data-action="quiz:quick" data-ok="0">${ICON.cross} Falsch</button></div>
-      <div class="row-wrap">${timerCtl(st)}${skip}${putBack}</div></div>`;
+      <div class="row-wrap">${q.timeUp ? '' : timerCtl(st)}${skip}${putBack}</div></div>`;
   }
   if (q.stage === 'buzz') {
     const round = `${q.key}:${q.buzz.id}`;
@@ -1653,17 +1983,22 @@ function hostStageHTML(api, room, st) {
         : `Buzzer ist offen${q.deadline ? ` <span class="countdown" data-until="${q.deadline}"></span>` : ''}`
     }</p>
       ${q.team === 'relay' ? '<p class="muted small">Buzzer-Staffel: Wer buzzert, wählt eine Person aus dem Team, die antwortet.</p>' : ''}
-      <p class="muted small">Ausgleich für langsames Internet: ${q.buzz.window} ms. Es gewinnt die schnellste Reaktion, nicht die schnellste Leitung.</p>
-      ${arrivals.length ? `<ul class="buzz-live">${arrivals.map((a) => `<li><span class="swatch ${colorOf(api, room, a.uid)}"></span>${who(a.uid)}<span>${fmtSeconds(a.reaction)}</span></li>`).join('')}</ul>` : ''}
-      <div class="row-wrap">${waiting ? '<button class="btn secondary" data-action="quiz:open-now">Jetzt öffnen</button>' : ''}${timerCtl(st)}${skip}${putBack}</div>
-      ${q.deadline ? '<p class="muted small">Buzzert bis zum Ablauf niemand, ist die Frage weg.</p>' : ''}</div>`;
+      ${timeUp}
+      ${buzzStatusHTML(api, room, st, arrivals)}
+      <div class="row-wrap">${waiting ? '<button class="btn secondary" data-action="quiz:open-now">Jetzt öffnen</button>' : ''}${q.timeUp ? '' : timerCtl(st)}${skip}${putBack}</div>
+      ${q.deadline ? '<p class="muted small">Ist die Zeit um, kann niemand mehr buzzern – dann entscheidest du, ob die Frage endet.</p>' : ''}
+      <p class="muted small">Ausgleich für langsames Internet: ${q.buzz.window} ms. Es gewinnt die schnellste Reaktion, nicht die schnellste Leitung.</p></div>`;
   }
   if (q.stage === 'all') {
     const order = Q.list(st.order);
     const given = q.given || {};
+    const mark = (u) =>
+      Q.sitsOut(st, u) ? '<span class="bz-tag out">setzt aus</span>' : given[u] ? '<span class="bz-tag done">abgegeben</span>' : `<span class="bz-tag wait">${api.isOnline(u) ? 'überlegt …' : 'offline'}</span>`;
     return `<div class="stage-box"><p class="stage-title">Alle antworten${q.deadline ? ` <span class="countdown" data-until="${q.deadline}"></span>` : ''}</p>
-      <p class="muted small">${order.filter((u) => given[u]).length} von ${order.filter((u) => !Q.sitsOut(st, u)).length} haben abgegeben.</p>
-      <div class="row-wrap"><button class="btn primary" data-action="quiz:to-review">Jetzt auswerten</button>${timerCtl(st)}${skip}${putBack}</div></div>`;
+      <p class="muted small">${order.filter((u) => given[u]).length} von ${order.filter((u) => !Q.sitsOut(st, u)).length} haben abgegeben. Bis alle abgegeben haben, kann jede Person ihre Antwort noch ändern.</p>
+      ${timeUp}
+      <ul class="buzz-status">${order.map((u) => `<li><span class="swatch ${colorOf(api, room, u)}"></span>${who(u)}${mark(u)}</li>`).join('')}</ul>
+      <div class="row-wrap"><button class="btn primary" data-action="quiz:to-review">Jetzt auswerten</button>${q.timeUp ? '' : timerCtl(st)}${skip}${putBack}</div></div>`;
   }
   if (q.stage === 'review') {
     const rows = reviewRows(api, st);
@@ -1703,7 +2038,7 @@ function hostStageHTML(api, room, st) {
     return `<div class="stage-box"><p class="stage-title">Vorschlag – du entscheidest</p>
       ${q.team ? `<p class="muted small">Team-Frage „${esc(Q.TEAM_SHORT[q.team])}“: ${esc(Q.TEAM_KINDS[q.team])}.${Q.teamsOf(st).fixed || st.rules.teamSplit ? ' Die Punkte werden im Team geteilt.' : ' Jedes Mitglied bekommt die Punkte des Teams.'}</p>` : ''}
       ${list}
-      <div class="row-wrap"><button class="btn primary" data-action="quiz:apply">Übernehmen</button>${skip}</div></div>`;
+      <div class="row-wrap"><button class="btn primary" data-action="quiz:apply">Übernehmen</button>${skip}${putBack}</div></div>`;
   }
   if (q.stage === 'closed') {
     const res = resultsHTML(api, room, st);
@@ -1711,7 +2046,7 @@ function hostStageHTML(api, room, st) {
     return `<div class="stage-box"><p class="stage-title">${title}</p>${res}${prizeHTML(api, room, st)}
       ${solutionHTML(api, room, st)}${q.solution != null && q.solMedia ? mediaControlsHTML(api, st, 'sol') : ''}
       <div class="row-wrap">${q.solution == null ? `<button class="btn secondary" data-action="quiz:solution">Lösung allen zeigen</button>` : ''}
-        <button class="btn primary" data-action="quiz:back">Zurück zum Board</button></div></div>`;
+        <button class="btn primary" data-action="quiz:back">Zurück zum Board</button>${putBack}</div></div>`;
   }
   return '';
 }
@@ -1727,7 +2062,7 @@ screens['quiz:hostGame'] = {
         <section class="host-main">
           <div data-slot="board"></div>
           <section class="qcard host" data-slot="qcard" hidden>
-            <div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="mctl"></div><div data-slot="qhints"></div><div data-slot="qopts"></div><div data-slot="qsol"></div>
+            <div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="mctl"></div><div data-slot="qhints"></div><div data-slot="qopts"></div><div data-slot="qsol"></div><div data-slot="solmedia"></div>
           </section>
           <div data-slot="stage"></div>
         </section>
@@ -1739,6 +2074,7 @@ screens['quiz:hostGame'] = {
           <details class="panel" data-slot="teams-wrap"><summary class="section-title">Teams</summary><div class="stack" data-slot="teams"></div></details>
           <details class="panel" data-slot="mtest-wrap"><summary class="section-title">Ton- und Videotest</summary><div data-slot="mtest-media"></div><div class="stack" data-slot="mtest"></div></details>
           <details class="panel" data-slot="rules-wrap"><summary class="section-title">Regeln</summary><div class="stack" data-slot="rules"></div></details>
+          <details class="panel" data-slot="tl-wrap"><summary class="section-title">Verlauf – zu jedem Schritt zurück</summary><div class="stack" data-slot="timeline"></div></details>
           <section class="panel row-wrap">
             <button class="btn ghost" data-action="quiz:end">Spiel beenden</button>
             <button class="btn ghost danger" data-action="quiz:close">Raum schließen</button></section>
@@ -1762,8 +2098,15 @@ screens['quiz:hostGame'] = {
         bq && bq.fixedTeams && !Q.teamsOf(st).fixed
           ? '<div class="notice"><p>Dieses Board ist ein Teamspiel: Beim ersten Feld werden die Teams fest – alle Punkte zählen dann fürs Team. Einteilen kannst du die Teams vorher rechts unter „Teams“.</p></div>'
           : '';
-      board = `${boardTabs(st, { host: true })}${hostJokerNote(api, room, st)}${teamBoard}${finalBannerHTML(st)}
-        <p class="board-hint">${turnName ? `<span class="swatch ${colorOf(api, room, st.turn)}"></span><strong>${turnName}</strong> ist dran und wählt eine Frage – oder du tippst für ${turnName} auf ein Feld.` : 'Tippe auf ein Feld.'}</p>
+      const others = st.rules && st.rules.pickBy === 'turn';
+      board = st.intro
+        ? introHTML(api, room, st, { host: true })
+        : `${boardTabs(st, { host: true })}${hostJokerNote(api, room, st)}${teamBoard}${finalBannerHTML(st)}
+        <p class="board-hint">${
+          turnName
+            ? `<span class="swatch ${colorOf(api, room, st.turn)}"></span><strong>${turnName}</strong> ist dran${others ? ' und wählt eine Frage – oder du tippst für ' + turnName + ' auf ein Feld.' : '. Tipp auf das Feld, das ' + turnName + ' sich aussucht.'}`
+            : 'Tippe auf ein Feld.'
+        }</p>
         ${boardHTML(api, room, st, { mode: 'host' })}
         ${done ? `<div class="notice"><p>Dieses Board ist durch.</p><div class="row-wrap">${nextBoard ? '<button class="btn primary" data-action="quiz:next-board">Nächstes Board</button>' : ''}<button class="btn secondary" data-action="quiz:end">Spiel beenden</button></div></div>` : ''}`;
     }
@@ -1780,12 +2123,20 @@ screens['quiz:hostGame'] = {
     const optsSt = veiled && question && question.type === 'choice' ? { ...st, q: { ...st.q, options: (question.options || []).map(String) } } : st;
     setHTML(slot(el, 'qopts'), inQ ? qoptsHTML(optsSt, { host: true, question }) : '');
     setHTML(slot(el, 'qsol'), inQ ? hostSolutionBox(st) : '');
+    setHTML(slot(el, 'solmedia'), inQ ? solMediaHTML(st) : '');
     setHTML(slot(el, 'stage'), inQ ? hostJokerNote(api, room, st) + hostStageHTML(api, room, st) : '');
     setHTML(slot(el, 'players'), playerRowsHost(api, room, st));
     const last = Q.list(st.history).slice(-1)[0];
     setHTML(slot(el, 'undo'), last ? `<button class="btn ghost" data-action="quiz:undo">Rückgängig: ${esc(historyLabel(api, room, last))}</button>` : '');
     setHTML(slot(el, 'rules'), rulesHTML(st));
-    setHTML(slot(el, 'teams'), teamsPanelHTML(api, room, st));
+    const tw0 = slot(el, 'teams-wrap');
+    tw0.hidden = !teamsShown(st);
+    setHTML(slot(el, 'teams'), tw0.hidden ? '' : teamsPanelHTML(api, room, st));
+    setHTML(slot(el, 'timeline'), slot(el, 'tl-wrap').open ? timelineHTML() : '');
+    if (!slot(el, 'tl-wrap').dataset.bound) {
+      slot(el, 'tl-wrap').dataset.bound = '1';
+      slot(el, 'tl-wrap').addEventListener('toggle', () => api.render());
+    }
     setHTML(slot(el, 'mtest-media'), inQ ? '' : mediaTestMediaHTML(st));
     setHTML(slot(el, 'mtest'), inQ ? '<p class="muted small">Während einer Frage geht kein Test.</p>' : mediaTestHostHTML(api, room, st));
     syncTestMedia(api, st);
@@ -1872,16 +2223,30 @@ function playerInteraction(api, room, st) {
       mine ? '<p class="me">Mach dich bereit – vielleicht bist du gleich dran!</p>' : ''
     }</div>`;
   }
+  const canLose = Q.canLose(st, q);
+  // Schätzfragen, die Minuspunkte bringen können: Man darf auch passen.
+  const passBtn = q.type === 'estimate' && canLose && q.stage === 'all' ? '<button class="btn ghost" data-action="quiz:pass">Ich antworte nicht (keine Minuspunkte)</button>' : '';
   const answerForm = () => {
+    if (q.timeUp) return `<p class="stage-title">${ICON.timer} Zeit um – ${esc(hostName(api, room))} entscheidet, wie es weitergeht.</p>`;
     // auch nach Neuladen: wer schon abgegeben hat, gibt nicht noch einmal ab
-    if (P.sent[sentKey] || (q.stage === 'all' && q.given && q.given[me])) return '<p class="stage-title">Abgegeben. Warte auf die Auswertung.</p>';
+    if (!P.editing[sentKey] && (P.sent[sentKey] || (q.stage === 'all' && q.given && q.given[me]))) {
+      const mine = P.sentText[sentKey];
+      // Fragen für alle: Ändern geht, bis alle abgegeben haben
+      const others = Q.list(st.order).filter((u) => !Q.sitsOut(st, u));
+      const allIn = others.every((u) => q.given && q.given[u]);
+      const change = q.stage === 'all' && !allIn ? '<button class="btn secondary" data-action="quiz:edit-answer">Antwort ändern</button>' : '';
+      return `<p class="stage-title"><span>Abgegeben${mine ? `: <span class="my-answer">${esc(mine)}</span>` : ''}.</span></p>${
+        change ? `<div class="row-wrap">${change}</div><p class="muted small">Ändern geht, bis alle abgegeben haben.</p>` : '<p class="muted small">Warte auf die Auswertung.</p>'
+      }`;
+    }
+    const editNote = P.editing[sentKey] ? '<p class="muted small">Zurückgenommen – gib deine neue Antwort ab. Bis dahin wartet die Auswertung auf dich.</p>' : '';
     if (q.type === 'choice') {
       if (P.choiceKey !== sentKey) {
         P.choiceKey = sentKey;
         P.choice = null;
       }
       const hide = new Set((hd && hd.hide) || []);
-      return `${peekBox()}<ol class="qoptions pick">${q.options
+      return `${editNote}${peekBox()}<ol class="qoptions pick">${q.options
         .map((o, i) =>
           hide.has(i)
             ? `<li><span class="opt gone" aria-label="${'ABCDEF'[i]}: fällt weg"><span class="opt-letter">${'ABCDEF'[i]}</span>${esc(o)}</span></li>`
@@ -1892,13 +2257,13 @@ function playerInteraction(api, room, st) {
         <p class="muted small kbd-hint">Am PC: Taste ${q.options.length > 1 ? `1–${q.options.length}` : '1'} wählt, Enter gibt ab.</p>`;
     }
     if (q.type === 'estimate') {
-      return `${peekBox()}<form class="answer-form est" data-form="quiz-answer" autocomplete="off">
+      return `${editNote}${peekBox()}<form class="answer-form est" data-form="quiz-answer" autocomplete="off">
         <div class="est-input"><input data-keep="ans:${esc(sentKey)}" class="answer-input" name="answer" inputmode="decimal" maxlength="30" placeholder="Deine Schätzung" aria-label="Deine Schätzung" enterkeyhint="send">${
           q.unit ? `<span class="est-unit">${esc(q.unit)}</span>` : ''
         }</div>
-        <button class="btn primary" type="submit">Abgeben</button></form>`;
+        <button class="btn primary" type="submit">Abgeben</button></form>${passBtn ? `<div class="row-wrap">${passBtn}</div>` : ''}`;
     }
-    return `${peekBox()}<form class="answer-form" data-form="quiz-answer" autocomplete="off">
+    return `${editNote}${peekBox()}<form class="answer-form" data-form="quiz-answer" autocomplete="off">
         <input data-keep="ans:${esc(sentKey)}" class="answer-input" name="answer" maxlength="200" placeholder="Deine Antwort" aria-label="Deine Antwort" enterkeyhint="send">
         <button class="btn primary" type="submit">Abgeben</button></form>`;
   };
@@ -1923,6 +2288,7 @@ function playerInteraction(api, room, st) {
             : 'Du hast bei dieser Frage schon geantwortet.';
       return `<div class="stage-box"><p class="stage-title">${why}</p></div>`;
     }
+    if (q.timeUp) return `<div class="stage-box"><p class="stage-title">${ICON.timer} Zeit um – der Buzzer ist zu.</p><p class="muted small">${esc(hostName(api, room))} entscheidet, wie es weitergeht.</p></div>`;
     const waiting = !P.open;
     let label = 'BUZZ';
     let cls = 'buzzer';
@@ -1942,7 +2308,7 @@ function playerInteraction(api, room, st) {
     if (P.pressed) {
       cls = 'buzzer pressed';
       label = fmtSeconds(P.reaction);
-      sub = 'Gedrückt – warte auf die anderen';
+      sub = 'Gedrückt – gleich steht fest, wer am schnellsten war';
     }
     const bcount = q.deadline && !waiting ? `<p class="buzz-time">Noch <span class="countdown" data-until="${q.deadline}"></span> s</p>` : '';
     const relayNote = q.team === 'relay' ? '<p class="muted small">Buzzer-Staffel: Buzzerst du, wählst du, wer aus deinem Team antwortet.</p>' : '';
@@ -1984,7 +2350,7 @@ screens['quiz:play'] = {
         <section class="play-main">
           <section class="panel mtest-live" data-slot="mtest-wrap" hidden><h2 class="section-title">Ton- und Videotest</h2><div data-slot="mtest-media"></div><div class="stack" data-slot="mtest"></div></section>
           <div data-slot="board"></div>
-          <section class="qcard" data-slot="qcard" hidden><div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="qhints"></div><div data-slot="qopts"></div></section>
+          <section class="qcard" data-slot="qcard" hidden><div data-slot="qhead"></div><div data-slot="qmedia"></div><div data-slot="qhints"></div><div data-slot="qopts"></div><div data-slot="solmedia"></div></section>
           <div data-slot="interaction"></div></section>
       </div>
       <div class="row-wrap play-foot"><button class="btn ghost" data-action="quiz:leave">Raum verlassen</button></div></main>`;
@@ -2006,9 +2372,21 @@ screens['quiz:play'] = {
       const myTurn = st.turn === api.uid && Q.list(st.order).includes(api.uid);
       const turnName = st.turn ? esc(pname(api, room, st.turn)) : '';
       const ncols = (st.boards[st.board] && st.boards[st.board].cats.length) || 1;
-      board = `<div class="board-wrap" style="--cols:${ncols}">${boardTabs(st, { host: false })}
-        ${finalBannerHTML(st)}<p class="board-hint">${myTurn ? '<strong class="me">Du bist dran – wähl eine Frage!</strong>' : turnName ? `<span class="swatch ${colorOf(api, room, st.turn)}"></span><strong>${turnName}</strong> wählt eine Frage …` : ''}</p>
-        ${boardHTML(api, room, st, { mode: myTurn ? 'pick' : 'view' })}</div>`;
+      // Fragen öffnet standardmäßig nur der Host – wer dran ist, sagt ihm das Feld.
+      const selfPick = st.rules && st.rules.pickBy === 'turn';
+      const host = esc(hostName(api, room));
+      const hint = myTurn
+        ? selfPick
+          ? '<strong class="me">Du bist dran – wähl eine Frage!</strong>'
+          : `<strong class="me">Du bist dran!</strong> Sag ${host}, welche Frage du willst.`
+        : turnName
+          ? `<span class="swatch ${colorOf(api, room, st.turn)}"></span><strong>${turnName}</strong> ${selfPick ? 'wählt eine Frage …' : `ist dran – ${host} öffnet die Frage.`}`
+          : `${host} öffnet die nächste Frage.`;
+      board = st.intro
+        ? introHTML(api, room, st)
+        : `<div class="board-wrap" style="--cols:${ncols}">${boardTabs(st, { host: false })}
+        ${finalBannerHTML(st)}<p class="board-hint">${hint}</p>
+        ${boardHTML(api, room, st, { mode: myTurn && selfPick ? 'pick' : 'view' })}</div>`;
     }
     setHTML(slot(el, 'board'), board);
     const testing = !inQ && !!st.mtest;
@@ -2025,6 +2403,7 @@ screens['quiz:play'] = {
       inQ && st.q.type === 'choice' && !P.sent[`${st.q.key}:${st.q.attempt}`] &&
       ((st.q.stage === 'answer' && st.q.answering === api.uid) || (st.q.stage === 'all' && Q.list(st.order).includes(api.uid) && !Q.sitsOut(st, api.uid)));
     setHTML(slot(el, 'qopts'), inQ && !picking ? qoptsHTML(st) : '');
+    setHTML(slot(el, 'solmedia'), inQ ? solMediaHTML(st) : '');
     setHTML(slot(el, 'interaction'), inQ ? teamBannerHTML(api, room, st) + playerInteraction(api, room, st) : '');
     const q = st.q;
     const focusKey = q && inQ && (q.stage === 'joker' || q.stage === 'buzz' || q.stage === 'all' || (q.stage === 'answer' && q.answering === api.uid)) ? `${q.key}:${q.attempt}:${q.stage}` : null;
@@ -2194,6 +2573,9 @@ function duelTurnHTML(api, room, st, { host = false } = {}) {
   if (d.stage === 'timeup') return `<p class="duel-turn timeup">Zeit um für ${esc(duelName(api, room, d.loser))}!${host ? '' : ` ${esc(hostName(api, room))} entscheidet.`}</p>`;
   if (l.done) return '<p class="duel-turn">Alle Einträge sind genannt.</p>';
   const mine = l.turn === api.uid;
+  const starter = mine ? 'Du fängst an' : `${esc(pname(api, room, l.turn))} fängt an`;
+  if (l.waiting) return `<p class="duel-turn${mine ? ' me' : ''}">Lest das Thema in Ruhe. ${starter}.${host ? '' : ` ${esc(hostName(api, room))} startet gleich.`}</p>`;
+  if (l.startAt && api.b.now() < l.startAt) return `<p class="duel-turn${mine ? ' me' : ''}">${starter} – los in <span class="countdown" data-until="${l.startAt}"></span> s</p>`;
   const time = l.deadline ? `<span class="countdown" data-until="${l.deadline}"></span> s` : l.paused != null ? `pausiert (${Math.ceil(l.paused / 1000)} s)` : '';
   return `<p class="duel-turn${mine ? ' me' : ''}"><span class="swatch ${colorOf(api, room, l.turn)}"></span>${mine ? 'Du bist dran – sag laut einen Eintrag!' : `${esc(pname(api, room, l.turn))} ist dran`} <span class="duel-time">${time}</span></p>`;
 }
@@ -2303,8 +2685,9 @@ function hostDuelHTML(api, room, st) {
             <button class="btn secondary" data-action="quiz:duel-time" data-op="add" data-s="5">Doch noch 5 s</button></div></div>`
           : ''
       }
+      ${l.waiting ? '<div class="row-wrap"><button class="btn primary big" data-action="quiz:duel-go">Los (3, 2, 1 …)</button></div><p class="muted small">Die Zeit läuft erst, wenn du startest – so können alle das Thema lesen.</p>' : ''}
       <div class="duel-ctl">${
-        !l.done && !timeup
+        !l.done && !timeup && !l.waiting
           ? `<button class="btn secondary" data-action="quiz:duel-time" data-op="${running ? 'pause' : 'resume'}">${running ? `${ICON.pause} Pause` : `${ICON.play} Weiter`}</button>
         <button class="btn ghost" data-action="quiz:duel-time" data-op="add" data-s="-5">−5 s</button><button class="btn ghost" data-action="quiz:duel-time" data-op="add" data-s="5">+5 s</button>`
           : ''
@@ -2424,8 +2807,19 @@ screens['quiz:hostDuel'] = {
     setHTML(slot(el, 'notice'), hostNotice(api));
     setHTML(slot(el, 'main'), hostDuelHTML(api, room, st));
     setHTML(slot(el, 'players'), playerRowsHost(api, room, st));
+    renderAtDuelStart(api, st);
   },
 };
+
+/** Nach dem 3-2-1 einmal neu zeichnen, damit „Du bist dran“ erscheint. */
+function renderAtDuelStart(api, st) {
+  const l = st && st.duel && st.duel.list;
+  const wait = l && l.startAt ? l.startAt - api.b.now() : -1;
+  if (wait > 0 && P.duelGoAt !== l.startAt) {
+    P.duelGoAt = l.startAt;
+    setTimeout(() => api.render(), wait + 60);
+  }
+}
 
 screens['quiz:duel'] = {
   key: (api) => api.roomId,
@@ -2441,6 +2835,7 @@ screens['quiz:duel'] = {
     setHTML(slot(el, 'banner'), hostOfflineNotice(api, room));
     setHTML(slot(el, 'main'), playerDuelHTML(api, room, st));
     setHTML(slot(el, 'scores'), scorebar(api, room, st));
+    renderAtDuelStart(api, st);
   },
 };
 
@@ -2582,6 +2977,7 @@ function openPlayerSheet(api, uid) {
         return;
       }
       if (action === 'add') {
+        H.tlManual = true;
         mutate(api, (s) => Q.addScore(s, uid, Number(btn.dataset.d), `${name} ${fmtPoints(Number(btn.dataset.d))}`));
         sh.close();
       }
@@ -2602,6 +2998,7 @@ function openPlayerSheet(api, uid) {
       const raw = String(form.score.value).trim();
       const v = Number(raw);
       if (raw === '' || !Number.isFinite(v)) return toast('Gib eine Zahl ein.');
+      H.tlManual = true;
       mutate(api, (s) => Q.setScore(s, uid, v, `${name} auf ${Math.round(v)}`));
       sh.close();
     },
@@ -2868,7 +3265,7 @@ const QUIZ = {
         P.lastTurnAlert = `${st.v}:${st.turn}`;
         sound('turn');
         vibrate([100, 60, 100]);
-        announce('Du bist dran – wähl eine Frage.');
+        announce(st.rules && st.rules.pickBy === 'turn' ? 'Du bist dran – wähl eine Frage.' : `Du bist dran – sag ${hostName(api, next)}, welche Frage du willst.`);
       }
       if (q && q.stage === 'answer' && q.answering === api.uid && !(prev && prev.st && prev.st.q && prev.st.q.stage === 'answer' && prev.st.q.answering === api.uid && prev.st.q.attempt === q.attempt)) {
         sound('turn');
@@ -2946,6 +3343,9 @@ const QUIZ = {
       }
       const k = `${q.key}:${q.attempt}`;
       P.sent[k] = true;
+      P.sentText[k] = q.type === 'estimate' ? `${Q.fmtNumber(data.num)}${q.unit ? ' ' + q.unit : ''}` : text;
+      P.sentRaw[k] = text;
+      delete P.editing[k];
       api.b.sendInput(api.roomId, 'answer', data).catch(() => {
         delete P.sent[k];
         toast('Antwort konnte nicht gesendet werden. Versuch es nochmal.');
@@ -2969,7 +3369,32 @@ const QUIZ = {
     },
     'quiz:after-wrong': (api, btn) => mutate(api, (s) => Q.setAfterWrong(s, btn.dataset.value)),
     'quiz:start': (api) => mutate(api, (s) => Q.startGame(s, { now: api.b.now() })),
-    'quiz:host-pick': (api, btn) => revealTile(api, Number(btn.dataset.b), Number(btn.dataset.c), Number(btn.dataset.r)),
+    'quiz:host-pick': (api, btn) => pickFlow(api, Number(btn.dataset.b), Number(btn.dataset.c), Number(btn.dataset.r)),
+    'quiz:intro-go': (api) => {
+      const i = cur(api) && cur(api).intro;
+      if (!i) return;
+      H.tlSkip = true; // „Erklärung geschlossen“ und „Frage gewählt“ sind ein Schritt
+      mutate(api, (s) => Q.closeIntro(s));
+      revealTile(api, i.b, i.c, i.r);
+    },
+    // Abbrechen: Die Erklärung kommt beim nächsten Mal wieder. Über „?“ gezeigt: gilt als gelesen.
+    'quiz:intro-back': (api) => mutate(api, (s) => Q.closeIntro(s, { seen: !!(s.intro && s.intro.only) })),
+    'quiz:intro-show': (api, btn) => {
+      // Erklärung einer Kategorie jederzeit zeigen (ohne Frage): Host-Knopf am Kategorienamen
+      const b = Number(btn.dataset.b);
+      const c = Number(btn.dataset.c);
+      const cat = H.quiz && H.quiz.boards[b] && H.quiz.boards[b].categories[c];
+      const st = cur(api);
+      if (!cat || !String(cat.intro || '').trim() || !st || st.phase !== 'board' || st.intro) return;
+      mutate(api, (s) => ({ ...s, intro: { b, c, r: -1, cat: cat.name, value: null, text: String(cat.intro).slice(0, 2000), at: api.b.now(), only: true }, v: (s.v || 0) + 1 }));
+    },
+    'quiz:time-end': (api) => mutate(api, (s) => Q.endAfterTime(s, { now: api.b.now() })),
+    'quiz:tl-restore': async (api, btn) => {
+      const e = H.timeline.find((x) => String(x.id) === btn.dataset.id);
+      if (!e) return;
+      const ok = await confirmDialog({ title: 'Zu diesem Stand zurück?', text: `„${e.label}“ (${new Date(e.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}). Alles danach wird für alle zurückgenommen. Du kannst auch wieder vorspringen – der jetzige Stand bleibt im Verlauf.`, ok: 'Zurückspringen' });
+      if (ok) tlRestore(api, e);
+    },
     'quiz:used-tile': async (api, btn) => {
       const ok = await confirmDialog({ title: 'Feld wieder öffnen?', text: 'Die Frage kann dann noch einmal gewählt werden. Vergebene Punkte bleiben, wie sie sind.', ok: 'Wieder öffnen' });
       if (ok) mutate(api, (s) => Q.reopenTile(s, btn.dataset.key));
@@ -2978,7 +3403,7 @@ const QUIZ = {
     'quiz:next-board': (api) => mutate(api, (s) => Q.switchBoard(s, s.board + 1)),
     'quiz:quick': (api, btn) => quickJudge(api, btn.dataset.ok === '1'),
     'quiz:skip': (api) => mutate(api, (s) => Q.skipQuestion(s, { now: api.b.now() })),
-    'quiz:put-back': (api) => mutate(api, (s) => Q.putBack(s)),
+    'quiz:put-back': (api) => putBackFully(api),
     'quiz:open-now': (api) => mutate(api, (s) => Q.openBuzzerNow(s, { now: api.b.now() })),
     'quiz:to-review': (api) => mutate(api, (s) => Q.toReview(s)),
     'quiz:verdict': (api, btn) => {
@@ -3133,6 +3558,7 @@ const QUIZ = {
       if (!raw || raw.items[i] == null) return;
       mutate(api, (s) => Q.revealDuelItem(s, { i, text: raw.items[i], now: api.b.now() }));
     },
+    'quiz:duel-go': (api) => mutate(api, (s) => Q.duelGo(s, { now: api.b.now() })),
     'quiz:duel-time': (api, btn) => mutate(api, (s) => Q.duelControl(s, { op: btn.dataset.op, seconds: Number(btn.dataset.s) || 0, now: api.b.now() })),
     'quiz:duel-turn': (api, btn) => mutate(api, (s) => Q.duelControl(s, { op: 'turn', uid: btn.dataset.uid, now: api.b.now() })),
     'quiz:duel-reveal': (api) => {
@@ -3242,7 +3668,11 @@ const QUIZ = {
     'quiz:undo': async (api) => {
       const last = Q.list(cur(api).history).slice(-1)[0];
       const ok = await confirmDialog({ title: 'Rückgängig machen?', text: `Die Punkte werden auf den Stand vor „${last ? historyLabel(api, roomOf(api), last) : 'der letzten Änderung'}“ zurückgesetzt.`, ok: 'Rückgängig' });
-      if (ok) mutate(api, (s) => Q.undo(s));
+      if (!ok) return;
+      // Rückgängig einer Änderung von Hand zählt auch als „von Hand“
+      const top = Q.list(cur(api).history).slice(-1)[0];
+      H.tlManual = !!(top && top.manual);
+      mutate(api, (s) => Q.undo(s));
     },
     'quiz:player': (api, btn) => openPlayerSheet(api, btn.dataset.uid),
     'quiz:end': async (api) => {
@@ -3271,12 +3701,51 @@ const QUIZ = {
       sendDraft(api, { choice: P.choice });
       api.renderNow();
     },
+    'quiz:edit-answer': (api) => {
+      const room = roomOf(api);
+      const q = room && room.st && room.st.q;
+      if (!q || q.stage !== 'all') return;
+      const k = `${q.key}:${q.attempt}`;
+      // Abgabe zurücknehmen: Bis die neue Antwort da ist, wartet die Auswertung auf dich.
+      api.b.sendInput(api.roomId, 'answer', { key: q.key, attempt: q.attempt, retract: true }).then(
+        () => {
+          P.editing[k] = true;
+          delete P.sent[k];
+          api.renderNow();
+          const input = document.querySelector('.answer-input');
+          if (input) {
+            if (!input.value && P.sentRaw[k]) input.value = P.sentRaw[k];
+            input.focus();
+          }
+        },
+        () => toast('Das hat nicht geklappt. Versuch es nochmal.')
+      );
+    },
+    'quiz:pass': async (api) => {
+      const room = roomOf(api);
+      const q = room && room.st && room.st.q;
+      if (!q) return;
+      const ok = await confirmDialog({ title: 'Nicht antworten?', text: 'Du bekommst bei dieser Frage keine Punkte – aber auch keine Minuspunkte.', ok: 'Nicht antworten' });
+      if (!ok) return;
+      const k = `${q.key}:${q.attempt}`;
+      P.sent[k] = true;
+      P.sentText[k] = 'nicht geantwortet';
+      delete P.editing[k];
+      api.b.sendInput(api.roomId, 'answer', { key: q.key, attempt: q.attempt, pass: true }).catch(() => {
+        delete P.sent[k];
+        toast('Das konnte nicht gesendet werden. Versuch es nochmal.');
+        api.render();
+      });
+      api.renderNow();
+    },
     'quiz:send': (api) => {
       const room = roomOf(api);
       const q = room && room.st && room.st.q;
       if (!q || P.choice == null) return;
       const k = `${q.key}:${q.attempt}`;
       P.sent[k] = true;
+      P.sentText[k] = `${'ABCDEF'[P.choice]}: ${(q.options || [])[P.choice] || ''}`;
+      delete P.editing[k];
       api.b.sendInput(api.roomId, 'answer', { key: q.key, attempt: q.attempt, choice: P.choice }).catch(() => {
         delete P.sent[k];
         toast('Antwort konnte nicht gesendet werden. Versuch es nochmal.');

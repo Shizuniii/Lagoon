@@ -348,18 +348,173 @@ export function mediaHTML(m, { key, native = false, label = 'zur Frage' } = {}) 
   const src = m.src ? `src="${esc(m.src)}"` : '';
   const mid = m.file && m.file.mid ? `data-mid="${esc(m.file.mid)}"` : '';
   if (m.kind === 'image') {
-    return `<figure class="qmedia image" data-mkey="${k}"><img data-mel ${src} ${mid} alt="Bild ${esc(label)}" referrerpolicy="no-referrer" decoding="async"></figure>`;
+    return `<figure class="qmedia image" data-mkey="${k}"><img data-mel ${src} ${mid} alt="Bild ${esc(label)}" referrerpolicy="no-referrer" decoding="async"><button class="zoom-btn" type="button" data-zoom aria-label="Groß ansehen und zoomen" title="Groß ansehen und zoomen">${ICON.zoom}</button></figure>`;
   }
   if (m.kind === 'youtube') {
     if (!youtubeId(m.src)) return '';
     return `<div class="qmedia youtube" data-mkey="${k}" data-native="${native ? 1 : 0}"><iframe data-mel src="${esc(ytSrc(m, native))}" title="Video ${esc(label)}"
-      allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" loading="eager"></iframe></div>`;
+      allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" loading="eager"></iframe><button class="zoom-btn" type="button" data-zoom aria-label="Groß ansehen und zoomen" title="Groß ansehen und zoomen">${ICON.zoom}</button></div>`;
   }
   const tag = m.kind === 'video' ? 'video' : 'audio';
   return `<div class="qmedia ${m.kind}" data-mkey="${k}" data-native="${native ? 1 : 0}">
     <${tag} data-mel ${src} ${mid} preload="auto" playsinline ${native ? 'controls' : ''}></${tag}>
     ${m.kind === 'audio' && !native ? `<div class="audio-card">${ICON.audio}<span data-mstate>Gleich geht es los</span></div>` : ''}
-    ${native ? '' : `<button class="media-tap" type="button" data-media-tap hidden>${ICON.play} Zum Abspielen tippen</button>`}</div>`;
+    ${native ? '' : `<button class="media-tap" type="button" data-media-tap hidden>${ICON.play} Zum Abspielen tippen</button>`}
+    ${m.kind === 'video' ? `<button class="zoom-btn" type="button" data-zoom aria-label="Groß ansehen und zoomen" title="Groß ansehen und zoomen">${ICON.zoom}</button>` : ''}</div>`;
+}
+
+// ---------- Groß ansehen: Bild oder Video bildschirmfüllend, zoomen und verschieben ----------
+// Das Medium bleibt an seinem Platz im Dokument (sonst würde ein Video anhalten) und wird nur
+// bildschirmfüllend darübergelegt. Zoomen: Mausrad, zwei Finger, Doppelklick oder die Knöpfe.
+
+const Z = { box: null, s: 1, x: 0, y: 0, ptrs: new Map(), pinch: null, drag: null, moved: false };
+const ZMAX = 8;
+
+function zApply() {
+  if (!Z.box) return;
+  const el = Z.box.querySelector('[data-mel]');
+  if (el) el.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
+  const lvl = Z.box.querySelector('[data-zlevel]');
+  if (lvl) lvl.textContent = `${Math.round(Z.s * 100)} %`;
+}
+
+function zSet(s, cx = window.innerWidth / 2, cy = window.innerHeight / 2) {
+  const ns = Math.max(1, Math.min(ZMAX, s));
+  // um den Punkt (cx, cy) zoomen: dieser Punkt bleibt, wo er ist
+  const ox = cx - window.innerWidth / 2;
+  const oy = cy - window.innerHeight / 2;
+  Z.x = ox - ((ox - Z.x) * ns) / Z.s;
+  Z.y = oy - ((oy - Z.y) * ns) / Z.s;
+  Z.s = ns;
+  if (ns === 1) {
+    Z.x = 0;
+    Z.y = 0;
+  }
+  zApply();
+}
+
+export function zoomOpen(box) {
+  if (!box || Z.box === box) return;
+  zoomClose();
+  const ph = document.createElement('div');
+  ph.className = 'zoom-ph';
+  ph.style.height = `${box.offsetHeight}px`;
+  box.parentNode.insertBefore(ph, box);
+  Z.box = box;
+  Z.s = 1;
+  Z.x = 0;
+  Z.y = 0;
+  box.classList.add('zoomed');
+  const bar = document.createElement('div');
+  bar.className = 'zoom-bar';
+  bar.innerHTML = `<button type="button" data-zop="out" aria-label="Kleiner">−</button><span data-zlevel>100 %</span><button type="button" data-zop="in" aria-label="Größer">+</button>
+    <button type="button" data-zop="fit">Passend</button><button type="button" data-zop="close" aria-label="Schließen">${ICON.close || '✕'} Schließen</button>`;
+  box.appendChild(bar);
+  const help = document.createElement('p');
+  help.className = 'zoom-help';
+  help.textContent = 'Mausrad oder zwei Finger: zoomen · Ziehen: verschieben · Doppelklick: näher ran · Esc: schließen';
+  box.appendChild(help);
+  zApply();
+}
+
+export function zoomClose() {
+  const box = Z.box;
+  if (!box) return;
+  box.classList.remove('zoomed');
+  const el = box.querySelector('[data-mel]');
+  if (el) el.style.transform = '';
+  box.querySelectorAll('.zoom-bar, .zoom-help').forEach((n) => n.remove());
+  const ph = box.previousElementSibling;
+  if (ph && ph.classList.contains('zoom-ph')) ph.remove();
+  Z.box = null;
+  Z.ptrs.clear();
+  Z.pinch = null;
+  Z.drag = null;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    const op = e.target.closest && e.target.closest('[data-zop]');
+    if (op && Z.box) {
+      e.preventDefault();
+      e.stopPropagation();
+      const k = op.dataset.zop;
+      if (k === 'close') zoomClose();
+      else if (k === 'fit') zSet(1);
+      else zSet(Z.s * (k === 'in' ? 1.5 : 1 / 1.5));
+      return;
+    }
+    const btn = e.target.closest && e.target.closest('[data-zoom]');
+    if (btn) {
+      e.preventDefault();
+      zoomOpen(btn.closest('.qmedia'));
+      return;
+    }
+    // Ein Bild (oder ein Video ohne eigene Knöpfe) anklicken öffnet die große Ansicht
+    const media = e.target.closest && e.target.closest('.qmedia.image img[data-mel], .qmedia.video[data-native="0"] video[data-mel]');
+    if (media && !Z.box) {
+      zoomOpen(media.closest('.qmedia'));
+      return;
+    }
+    // Klick daneben (nicht gezoomt, nicht verschoben): schließen
+    if (Z.box && e.target === Z.box && Z.s === 1 && !Z.moved) zoomClose();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!Z.box) return;
+    if (e.key === 'Escape') zoomClose();
+    else if (e.key === '+' || e.key === '=') zSet(Z.s * 1.5);
+    else if (e.key === '-') zSet(Z.s / 1.5);
+    else if (e.key === '0') zSet(1);
+  });
+  document.addEventListener('dblclick', (e) => {
+    if (!Z.box || !Z.box.contains(e.target) || e.target.closest('.zoom-bar')) return;
+    zSet(Z.s > 1.01 ? 1 : 2.5, e.clientX, e.clientY);
+  });
+  document.addEventListener(
+    'wheel',
+    (e) => {
+      if (!Z.box) return;
+      e.preventDefault();
+      zSet(Z.s * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+    },
+    { passive: false }
+  );
+  document.addEventListener('pointerdown', (e) => {
+    if (!Z.box || !Z.box.contains(e.target) || e.target.closest('.zoom-bar')) return;
+    Z.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    Z.moved = false;
+    if (Z.ptrs.size === 2) {
+      const [a, b] = [...Z.ptrs.values()];
+      Z.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: Z.s };
+      Z.drag = null;
+    } else Z.drag = { x: e.clientX, y: e.clientY, ox: Z.x, oy: Z.y };
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!Z.box || !Z.ptrs.has(e.pointerId)) return;
+    Z.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (Z.pinch && Z.ptrs.size >= 2) {
+      const [a, b] = [...Z.ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zSet((Z.pinch.s * d) / (Z.pinch.d || 1), (a.x + b.x) / 2, (a.y + b.y) / 2);
+      Z.moved = true;
+    } else if (Z.drag) {
+      const dx = e.clientX - Z.drag.x;
+      const dy = e.clientY - Z.drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) Z.moved = true;
+      if (Z.s > 1) {
+        Z.x = Z.drag.ox + dx;
+        Z.y = Z.drag.oy + dy;
+        zApply();
+      }
+    }
+  });
+  const up = (e) => {
+    Z.ptrs.delete(e.pointerId);
+    if (Z.ptrs.size < 2) Z.pinch = null;
+    if (!Z.ptrs.size) Z.drag = null;
+  };
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', up);
 }
 
 // YouTube meldet seine Länge, wenn man „zuhört“ – für die Zeitleiste des Hosts.
@@ -512,10 +667,29 @@ export function syncMedia(root, m, key, play, ctx) {
     return;
   }
   const target = mediaPos(play, ctx.now(), start);
-  const over = end && target >= end;
+  // Ende: festgelegtes Ende – oder das echte Ende der Datei. Sonst würde ein beendetes Medium
+  // bei jedem Abgleich wieder von vorn starten (play() auf ein beendetes Medium beginnt neu).
+  const len = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+  const stop = end || len;
+  const over = !!(stop && target >= stop - 0.05);
+  // Neue Anweisung vom Host (Abspielen, Pause, Springen): sofort genau übernehmen.
+  // Sonst nur große Abweichungen korrigieren – und nicht, während das Gerät noch spult oder lädt.
+  // Zu häufiges Nachspulen ließ Video und Ton hin und her springen.
+  const sig = `${play.state}:${play.pos}:${play.at}`;
+  const fresh = box.__sig !== sig;
+  const nowMs = performance.now();
+  const calm = !el.seeking && el.readyState >= 3 && nowMs - (box.__seekAt || 0) > 3000;
+  const seek = (t) => {
+    el.currentTime = t;
+    box.__seekAt = nowMs;
+  };
+  if (el.readyState >= 1) box.__sig = sig;
   if (play.state === 'play' && !over) {
-    if (el.readyState >= 1 && Math.abs(el.currentTime - target) > 0.4) el.currentTime = target;
-    if (el.paused) {
+    if (el.readyState >= 1) {
+      const diff = Math.abs(el.currentTime - target);
+      if ((fresh && diff > 0.25) || (!fresh && calm && diff > 1.2)) seek(target);
+    }
+    if (el.paused && (!el.ended || fresh)) {
       el.play().catch((err) => {
         if (err && err.name === 'NotAllowedError') {
           const tap = box.querySelector('[data-media-tap]');
@@ -525,7 +699,8 @@ export function syncMedia(root, m, key, play, ctx) {
     }
   } else {
     if (!el.paused) el.pause();
-    if (el.readyState >= 1 && Math.abs(el.currentTime - Math.min(target, end || target)) > 0.3) el.currentTime = Math.min(target, end || target);
+    const at = Math.min(target, stop || target);
+    if (el.readyState >= 1 && !el.ended && Math.abs(el.currentTime - at) > 0.3 && (fresh || calm)) seek(at);
   }
 }
 

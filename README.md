@@ -79,7 +79,7 @@ Mit **Nächste Frage** (oder Strg + Enter) springst du gleich zum Feld darunter.
 1. Bei deinem Quiz auf **Hosten**. Der Raum erscheint bei deinen Freunden auf der Startseite.
 2. Alle treten bei. Du siehst den Ping jeder Person, kannst die Reihenfolge mischen oder per Hand ändern und die Regeln einstellen.
 3. **Spiel starten.** Ab jetzt merkt sich die App, wer dran ist, und zählt die Punkte.
-4. Wer dran ist, wählt auf dem eigenen Gerät ein Feld. Du kannst auch selbst eins für die Person antippen.
+4. Wer dran ist, sagt dir ein Feld, und du öffnest es. Willst du, dass alle selbst auf ihr Feld tippen, stell unter **Regeln** „Wer öffnet die Fragen?“ auf **Wer dran ist**.
 5. Die Frage erscheint bei allen. Bei dir steht zusätzlich **Lösung (nur du)**.
 6. Je nach Modus antwortet eine Person oder alle. Die Antwort kann eingetippt, ausgewählt oder einfach im Discord gesagt werden. Im letzten Fall tippst du direkt auf **Richtig** oder **Falsch**.
 7. Bei eingetippten Antworten zeigt die App erst einen Vorschlag: wer richtig liegt und wie sich die Punkte ändern würden. Du kannst jedes Häkchen umdrehen oder auf die Punktzahl tippen und selbst Punkte festlegen. Erst mit **Übernehmen** zählt es.
@@ -108,9 +108,9 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 - **Endspurt:** Die letzten 2, 3, 5 oder 10 Fragen jedes Boards zählen mehr – mal 1,5, 2 oder 3 oder plus 50 bis 300 Punkte. Alle sehen über dem Board „Endspurt!“, und die Felder sind markiert.
 - **Königin/König der Kategorie:** Ist eine Kategorie fertig gespielt, bekommt am Spielende einen Bonus (100 bis 500 Punkte), wer dort allein die meisten Fragen richtig hat. Bei Gleichstand gibt es keinen. Die Krone steht im Kopf der Kategorie. Spielt ihr nach dem Ende weiter, wird der Bonus wieder abgezogen.
 
-**Timer** – standardmäßig aus. Stellst du bei einer Frage einen Timer ein (10 bis 120 Sekunden), läuft er bei allen sichtbar mit. Als Host kannst du in jeder Phase einen Timer starten (10, 20 oder 30 Sekunden), ihn um 10 Sekunden verlängern oder verkürzen und ausschalten – auch nachträglich, z. B. wenn beim Buzzer niemand drückt. Ist die Zeit beim Antworten um, geht es zur Auswertung; beim Buzzer ist die Frage dann weg.
+**Timer** – standardmäßig aus. Stellst du bei einer Frage einen Timer ein (10 bis 120 Sekunden), läuft er bei allen sichtbar mit. Als Host kannst du in jeder Phase einen Timer starten (10, 20 oder 30 Sekunden), ihn um 10 Sekunden verlängern oder verkürzen und ausschalten – auch nachträglich, z. B. wenn beim Buzzer niemand drückt. **Ist die Zeit um**, kann niemand mehr buzzern oder abgeben, und du entscheidest: **Frage beenden** (beim Buzzer: niemand hat sie) bzw. **Zur Auswertung**, oder **+10 s**, **+20 s**, **Ohne Timer weiter**. Soll die Frage bei Ablauf sofort enden, schalte unter Regeln „Zeit um: Frage sofort beenden“ ein.
 
-**Teams** – für einzelne Fragen, ganze Kategorien oder ganze Boards (im Editor einstellen; eine Frage kann auch „jede Person für sich“ bleiben, obwohl ihre Kategorie Teams hat).
+**Teams** – für einzelne Fragen, ganze Kategorien oder ganze Boards (im Editor einstellen; eine Frage kann auch „jede Person für sich“ bleiben, obwohl ihre Kategorie Teams hat). Die Team-Ansicht und die Teamnummern neben den Namen erscheinen nur, wenn das Quiz Team-Fragen hat oder die Teams fest sind – die Nummern nur während einer Team-Frage.
 
 | Team-Frage | So wird gewertet |
 |---|---|
@@ -128,7 +128,7 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 
 **Duelle** – den **Duell-Joker** gibt es nur versteckt hinter Fragen. Am Spielende kommen zuerst die Duelle: Wer einen Duell-Joker hat, fordert auf dem eigenen Gerät jemanden heraus und setzt Punkte (höchstens so viele, wie er selbst hat). Wer gewinnt, nimmt der anderen Person den Einsatz ab – höchstens so viel, wie sie hat. Duelle gehen nie ins Minus, auch wenn „Minuspunkte erlaubt“ an ist. Du wählst aus, was gespielt wird:
 
-- **Aufzählung** (z. B. „Pokémon der 1. Generation“): Beide nennen abwechselnd etwas aus der Liste. Du tippst an, was genannt wurde – es erscheint bei allen, und die andere Person ist dran. Pro Zug läuft eine Zeit (im Editor einstellbar); du kannst sie pausieren, weiterlaufen lassen, ±5 Sekunden ändern, die Zeit pro Zug ändern oder bestimmen, wer dran ist. Ist eine Liste leer gespielt, nimmst du mit **Andere Aufzählung oder Frage** eine neue.
+- **Aufzählung** (z. B. „Pokémon der 1. Generation“): Erst sehen alle das Thema und wer anfängt – die Zeit läuft erst, wenn du **Los** tippst (dann 3, 2, 1). Beide nennen abwechselnd etwas aus der Liste. Du tippst an, was genannt wurde – es erscheint bei allen, und die andere Person ist dran. Pro Zug läuft eine Zeit (im Editor einstellbar); du kannst sie pausieren, weiterlaufen lassen, ±5 Sekunden ändern, die Zeit pro Zug ändern oder bestimmen, wer dran ist. Ist eine Liste leer gespielt, nimmst du mit **Andere Aufzählung oder Frage** eine neue.
 - **Duell-Frage:** eine normale Frage (Freitext, Auswahl oder Schätzung) nur fürs Duell. Beide antworten gleichzeitig, du siehst einen Vorschlag und zeigst dann Antworten und Lösung allen.
 - Aufzählungen und Duell-Fragen legst du im Editor unter **Duelle** an. Übrige Duell-Joker verfallen, wenn du die Duelle beendest. Als Host kannst du auch für jemanden herausfordern und unter der Person Duell-Joker geben oder nehmen.
 
@@ -173,7 +173,7 @@ In beiden Arten gilt: **Pro Frage geht nur ein Joker, und pro Person nur einer a
 | Joker | Was er tut | Passt nur, wenn … |
 |---|---|---|
 | Doppelt | Diese Frage zählt für dich doppelt, Gewinn wie Abzug. | du bei der Frage antworten kannst |
-| Aussetzen | Eine Person deiner Wahl setzt bei dieser Frage aus. Trifft es die Person, die das Feld gewählt hat, antwortet die nächste. | die Person bei der Frage antworten könnte |
+| Aussetzen | Eine Person deiner Wahl setzt bei dieser Frage aus. Wer bei einer Reihum-Frage das Feld gewählt hat, ist geschützt (der Joker kommt dann zurück). | die Person bei der Frage antworten könnte |
 | Spicken | Du siehst **live**, was die anderen gerade eintippen oder auswählen, und wer schon abgegeben hat. Übernommen wird nichts – deine Antwort gibst du selbst ab. | die Frage für alle ist |
 | 50:50 | Alle falschen Antworten bis auf eine verschwinden, nur bei dir. | es eine Auswahlfrage mit mindestens 3 Antworten ist |
 | Schutzschild | Liegst du daneben, kostet es dich keine Punkte. | falsche Antworten gerade Punkte kosten |
@@ -189,6 +189,7 @@ Was beim Spicken oder bei 50:50 zu sehen ist, bekommt nur die Person selbst – 
 
 - **Eigene Dateien** wählst du im Editor mit **Datei wählen**. Bilder werden automatisch verkleinert. Ein Video darf höchstens 40 MB groß sein, ein Ton 8 MB. Für längere Videos nimm lieber einen YouTube-Link.
 - **Links:** YouTube oder eine direkte Adresse zu einem Bild, Video oder Ton (muss mit https:// anfangen). Bei Videos und Tönen legst du Start und Ende fest, z. B. 1:20 bis 1:35. Bei YouTube-Links mit Zeitangabe (…&t=42) wird der Start übernommen.
+- **Groß ansehen:** Ein Bild oder Video antippen (oder den Knopf oben rechts) öffnet es bildschirmfüllend. Zoomen mit Mausrad, zwei Fingern, Doppelklick oder **+ / −**, verschieben durch Ziehen, **Esc** oder **Schließen** beendet. Das macht jede Person für sich – bei den anderen ändert sich nichts.
 - **Im Spiel** erscheint das Medium bei allen mit der Frage. Video und Ton starten von selbst, sobald alle Geräte bereit sind (spätestens nach 8 Sekunden). Bei Buzzer-Fragen mit Video oder Ton geht der Buzzer erst auf, wenn die Wiedergabe läuft.
 - **Nur du steuerst** – bei der Frage und bei der Lösung. Die anderen haben keine Bedienknöpfe; bei ihnen läuft es immer gleichzeitig mit dir. Du hast **Abspielen / Pause / Weiter**, **−5 s** und **+5 s**, **Von vorn** und eine **Zeitleiste**, mit der du an jede Stelle springst (so oft du willst). Gesprungen wird innerhalb des Ausschnitts, den du im Editor mit Start und Ende festgelegt hast. Das Medium zur Lösung erscheint mit „Lösung allen zeigen“ und läuft erst, wenn du auf Abspielen tippst. Bei YouTube-Videos erscheint die Zeitleiste, sobald YouTube die Länge meldet (oder wenn du ein Ende festgelegt hast). Medien in Hinweisen kann dagegen jede Person selbst abspielen.
 - **Ton- und Videotest vor dem Spiel:** In der Lobby (und im Spiel am Board unter „Ton- und Videotest“) tippst du **Test für alle starten**. Bei allen läuft dann ein kurzes Testvideo mit Piepton, das bei der App liegt – nichts aus deinem Quiz. Alle melden zurück, ob sie Bild und Ton haben, und du siehst es für jede Person. Wer kein Bild oder keinen Ton hat, bekommt auf dem eigenen Gerät Tipps (stumm geschaltet, Lautstärke, neu laden). Mit **Nur bei mir testen** kann jede Person das Testvideo auch allein abspielen. Der Test endet von selbst, sobald eine Frage aufgeht.
@@ -197,9 +198,17 @@ Was beim Spicken oder bei 50:50 zu sehen ist, bekommt nur die Person selbst – 
 **Korrigieren, wenn etwas schiefgeht**
 
 - Tipp in deiner Spielerliste auf eine Person: Punkte setzen, Punkte dazu oder abziehen, **Ist jetzt dran**, in der Reihenfolge verschieben oder **Aus dem Raum entfernen**.
+- **Verlauf** (in der Seitenleiste): Jeder Schritt steht dort mit Uhrzeit – Frage gewählt, Buzzer, Wertung, Punkte, Regeln, Joker, Teams. Mit **Hierhin zurück** setzt du das Spiel für alle auf genau diesen Stand zurück – ein Timer hat dann wieder so viel Zeit wie damals, und springst du zu einem offenen Buzzer zurück, wird neu gebuzzert. Der jetzige Stand bleibt im Verlauf, du kannst also auch wieder vorspringen. Der Verlauf bleibt auf deinem Gerät, auch wenn du die Seite neu lädst (die letzten 80 Schritte).
 - **Rückgängig** nimmt die letzte Wertung zurück. Auf dem Knopf steht, welche (z. B. „Rückgängig: Videospiele 200 (Mia +200)“).
 - Ein erledigtes Feld antippen öffnet es wieder.
-- **Frage zurücklegen** legt eine Frage unbenutzt zurück aufs Board, solange noch niemand gewertet wurde. **Niemand weiß es** schließt sie ohne Punkte.
+- **Frage zurücklegen** geht in jeder Phase – auch nach der Wertung: Alles von dieser Frage wird zurückgenommen (Punkte, Joker, Ergebnis), als wäre sie nie gewählt worden. Was du währenddessen unabhängig davon geändert hast, bleibt: Regeln und Punkte, die du von Hand vergeben hast. Eine Erklärung, die schon alle gelesen haben, kommt nicht noch einmal. **Niemand weiß es** schließt sie ohne Punkte.
+- Beim Buzzer siehst du, wer noch buzzern kann, wer schon geantwortet hat und wer aussetzt; bei Fragen für alle, wer schon abgegeben hat.
+
+**Erklärung einer Kategorie** – im Editor über das Menü einer Kategorie (**Erklärung schreiben**). Im Spiel erscheint sie bei allen, bevor die erste Frage der Kategorie aufgeht; erst wenn du **Weiter zur Frage** tippst, kommt die Joker-Runde und dann die Frage. Unter Regeln stellst du ein: vor der ersten Frage (Standard), vor jeder Frage oder nie. Über das **?** am Kategorienamen zeigst du sie jederzeit noch einmal.
+
+**Antworten bei Fragen für alle** – wer abgegeben hat, kann mit **Antwort ändern** die Abgabe zurücknehmen und neu abgeben, so oft er will, bis alle abgegeben haben. Solange jemand seine Antwort zurückgenommen hat, wartet die Auswertung auf ihn. Gab es Hinweise, zählt der Wert vom Zeitpunkt der letzten Abgabe.
+
+**Schätzfragen** geben standardmäßig keine Minuspunkte, auch wenn falsche Antworten sonst Punkte kosten. Mit der Regel „Schätzfragen können Minuspunkte geben“ ist das anders – dann kann jede Person bei Schätzfragen für alle auch **Ich antworte nicht** tippen und bekommt weder Plus noch Minus.
 
 **So bleibt der Buzzer fair, auch bei langsamem Internet**
 

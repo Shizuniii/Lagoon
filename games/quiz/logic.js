@@ -45,7 +45,14 @@ export const DEFAULT_RULES = {
   finalKind: 'mult', // 'mult' = mal finalAmount, 'plus' = plus finalAmount Punkte
   finalAmount: 2,
   kingBonus: 0, // Königin/König der Kategorie: Bonus am Spielende (0 = aus)
+  pickBy: 'host', // Wer Fragen öffnet: 'host' = nur der Host, 'turn' = wer dran ist
+  intros: 'first', // Erklärung einer Kategorie: 'first' = vor der ersten Frage, 'always' = vor jeder, 'off'
+  estPenalty: false, // Schätzfragen können Minuspunkte geben (sonst nie)
+  timeUpAuto: false, // Zeit um: Frage sofort beenden (sonst entscheidet der Host)
 };
+
+/** Erlaubte Werte der Text-Regeln. */
+const RULE_VALUES = { penalty: ['none', 'half', 'full'], finalKind: ['mult', 'plus'], pickBy: ['host', 'turn'], intros: ['first', 'always', 'off'] };
 
 export const QTYPES = ['text', 'choice', 'estimate'];
 export const QTYPE_LABEL = { text: 'Freitext', choice: 'Auswahl', estimate: 'Schätzfrage' };
@@ -234,16 +241,16 @@ export function setTurn(st, uid) {
   return bump({ ...st, turn: uid });
 }
 
-function withHistory(st, label) {
+function withHistory(st, label, extra = null) {
   const history = list(st.history).slice(-(HISTORY_MAX - 1));
-  history.push({ label, scores: clone(st.scores || {}) });
+  history.push({ label, scores: clone(st.scores || {}), ...(extra || {}) });
   return { ...st, history };
 }
 
 export function setScore(st, uid, value, label = null) {
   const v = Math.round(Number(value));
   if (!Number.isFinite(v) || (st.scores || {})[uid] === v) return st;
-  const s = withHistory(st, label || 'Punkte geändert');
+  const s = withHistory(st, label || 'Punkte geändert', { manual: true }); // von Hand – bleibt beim Zurücklegen einer Frage
   return bump({ ...s, scores: { ...s.scores, [uid]: v } });
 }
 
@@ -267,7 +274,7 @@ export function setRule(st, key, value) {
     if (key === 'finalAmount' && (st.rules || {}).finalKind !== 'plus') v = Math.max(1, Math.min(10, Math.round(v * 2) / 2)); // mal 1 bis 10, halbe Schritte
     else v = Math.max(0, Math.min(key === 'finalN' ? 100 : 100000, Math.round(v)));
   } else if (typeof DEFAULT_RULES[key] === 'boolean') v = !!value;
-  else if (key === 'finalKind' && v !== 'plus' && v !== 'mult') return st;
+  else if (RULE_VALUES[key] && !RULE_VALUES[key].includes(v)) return st;
   if ((st.rules || {})[key] === v) return st;
   const rules = { ...DEFAULT_RULES, ...(st.rules || {}), [key]: v };
   // Beim Wechsel zwischen „mal“ und „plus“ passt der alte Wert nicht mehr: Standard der neuen Art nehmen.
@@ -322,6 +329,7 @@ export function canPick(st, b, c, r) {
   const board = st.boards[b];
   return (
     st.phase === 'board' &&
+    !st.intro &&
     b === st.board &&
     !!board &&
     !!board.cats[c] &&
@@ -626,7 +634,7 @@ export function openBuzzerNow(st, { now }) {
  * Gewinnt die kleinste eigene Reaktionszeit – nicht, wessen Signal zuerst ankam.
  */
 export function resolveBuzz(st, entries, { now }) {
-  if (!st.q || st.q.stage !== 'buzz' || !st.q.buzz) return st;
+  if (!st.q || st.q.stage !== 'buzz' || !st.q.buzz || st.q.timeUp) return st;
   const eligible = new Set(eligibleForBuzz(st));
   const valid = entries.filter(
     (e) => e && e.id === st.q.buzz.id && eligible.has(e.uid) && typeof e.reaction === 'number' && e.reaction >= MIN_REACTION
@@ -669,6 +677,7 @@ export function resolveBuzz(st, entries, { now }) {
 /** Antwort eines Geräts übernehmen (Text oder Auswahl). */
 /** Eingabe eines Geräts in die feste Form bringen (Text, Auswahl oder Zahl). */
 export function givenOf(q, answer) {
+  if (answer && answer.pass === true) return { pass: true };
   if (q.type === 'estimate') {
     const num = answer.num != null && answer.num !== '' ? Number(answer.num) : parseNumber(answer.text);
     if (Number.isFinite(num)) return { num };
@@ -683,7 +692,7 @@ export function givenOf(q, answer) {
 
 export function receiveAnswer(st, uid, answer) {
   const q = st.q;
-  if (!q || !answer || answer.key !== q.key || answer.attempt !== q.attempt) return st;
+  if (!q || q.timeUp || !answer || answer.key !== q.key || answer.attempt !== q.attempt) return st;
   const given = givenOf(q, answer);
   if (q.stage === 'answer' && q.answering === uid) {
     return bump({ ...st, q: { ...q, stage: 'review', given: { [uid]: given } } });
@@ -698,6 +707,36 @@ export function receiveAnswer(st, uid, answer) {
     return bump({ ...st, q: { ...q, given: all, hv, stage: done ? 'review' : 'all' } });
   }
   return st;
+}
+
+/**
+ * Abgabe zurücknehmen (Fragen für alle), solange noch nicht alle abgegeben haben: Die Person zählt
+ * wieder als „noch nicht abgegeben“ – die Auswertung wartet also auf ihre neue Antwort.
+ */
+export function retract(st, uid) {
+  const q = st.q;
+  if (!q || q.stage !== 'all' || q.timeUp || !(q.given && q.given[uid])) return st;
+  const given = { ...q.given };
+  delete given[uid];
+  let hv = q.hv || null;
+  if (hv && uid in hv) {
+    hv = { ...hv };
+    delete hv[uid];
+  }
+  return bump({ ...st, q: { ...q, given, hv } });
+}
+
+/**
+ * Jemand ändert seine Abgabe, solange noch nicht alle abgegeben haben. Mit Hinweisen zählt dann
+ * der Wert von jetzt (sonst könnte man früh abgeben und nach mehr Hinweisen ändern).
+ */
+export function resubmit(st, uid) {
+  const q = st.q;
+  if (!q || q.stage !== 'all' || q.timeUp || !(q.given && q.given[uid])) return st;
+  if (!(q.nhints > 0)) return st;
+  const n = list(q.hints).length;
+  if (q.hv && q.hv[uid] === n) return st;
+  return bump({ ...st, q: { ...q, hv: { ...(q.hv || {}), [uid]: n } } });
 }
 
 /**
@@ -728,6 +767,10 @@ export function toReview(st) {
 export function timeout(st, { now, rng = Math.random }) {
   const q = st.q;
   if (!q || !q.deadline || now < q.deadline) return st;
+  // Zeit um: Buzzer und Eingaben sind zu, der Host entscheidet (beenden oder mehr Zeit) – außer mit „sofort beenden“.
+  if (['buzz', 'answer', 'all'].includes(q.stage) && !(st.rules && st.rules.timeUpAuto)) {
+    return bump({ ...st, q: { ...q, deadline: null, timeUp: true } });
+  }
   if (q.stage === 'buzz') return closeQuestion({ ...st, q: { ...q, timedOut: true } }, { now, winner: null });
   if (q.stage === 'relay') {
     // Hat die buzzernde Person nicht gewählt, antwortet ein zufälliges Teammitglied.
@@ -735,8 +778,22 @@ export function timeout(st, { now, rng = Math.random }) {
     return opts.length ? relayPick(st, q.relay.presser, opts[Math.floor(rng() * opts.length)], { now, force: true }) : st;
   }
   if (q.stage !== 'answer' && q.stage !== 'all') return st;
-  const given = q.stage === 'answer' && q.answering ? { ...(q.given || {}), [q.answering]: { timeout: true } } : q.given || {};
-  return bump({ ...st, q: { ...q, stage: 'review', given } });
+  return toReviewAfterTime(st);
+}
+
+function toReviewAfterTime(st) {
+  const q = st.q;
+  const given = q.stage === 'answer' && q.answering && !(q.given && q.given[q.answering]) ? { ...(q.given || {}), [q.answering]: { timeout: true } } : q.given || {};
+  return bump({ ...st, q: { ...q, stage: 'review', given, timeUp: false, deadline: null } });
+}
+
+/** Host nach „Zeit um“: Frage beenden. Beim Buzzer hat sie niemand, sonst geht es zur Auswertung. */
+export function endAfterTime(st, { now }) {
+  const q = st.q;
+  if (!q || !q.timeUp) return st;
+  if (q.stage === 'buzz') return closeQuestion({ ...st, q: { ...q, timedOut: true, timeUp: false } }, { now, winner: null });
+  if (q.stage === 'answer' || q.stage === 'all') return toReviewAfterTime(st);
+  return st;
 }
 
 // ---------- Wertung ----------
@@ -953,6 +1010,9 @@ export function proposal(st, question) {
     const raw = q.given && q.given[q.answering];
     rows.push({ uid: q.answering, given: raw && raw !== true ? raw : null, oral: !raw });
   }
+  // „Ich antworte nicht“: zählt weder richtig noch falsch – und nicht für Ranglisten.
+  const passed = rows.filter((r) => r.given && r.given.pass);
+  rows = rows.filter((r) => !(r.given && r.given.pass));
   if (q.team === 'same') {
     rows = sameVerdicts(st, rows);
   } else if (q.type === 'estimate') {
@@ -966,6 +1026,7 @@ export function proposal(st, question) {
       return { ...row, ok: null, reason: row.loading ? 'Antwort wird geladen' : row.oral ? 'mündlich' : 'keine Antwort' };
     });
   }
+  rows = rows.concat(passed.map((r) => ({ ...r, ok: null, reason: 'antwortet nicht' })));
   const verdicts = Object.fromEntries(rows.map((r) => [r.uid, r.ok]));
   const shares = Object.fromEntries(rows.filter((r) => r.share != null).map((r) => [r.uid, r.share]));
   const { deltas } = deltasFor(st, verdicts, { shares });
@@ -1181,6 +1242,15 @@ const stolenOf = (q, uid) => q.mode === 'turn' && (q.owner || q.picker) && uid !
  * „Punkte im Team teilen“ an ist oder die Teams fest sind. Feste Teams: Auch Einzelpunkte werden im Team geteilt.
  * Ergebnis: { deltas: { uid: n }, ok: { uid: bool } }.
  */
+/** Regeln für die Wertung dieser Frage: Schätzfragen geben ohne die Regel nie Minuspunkte. */
+export const rulesFor = (st, q) => (q && q.type === 'estimate' && !(st.rules && st.rules.estPenalty) ? { ...DEFAULT_RULES, ...(st.rules || {}), penalty: 'none' } : st.rules);
+
+/** Können bei dieser Frage Minuspunkte entstehen? (Dann dürfen alle bei Schätzfragen auch passen.) */
+export const canLose = (st, q) => {
+  const r = rulesFor(st, q) || {};
+  return !!r.penalty && r.penalty !== 'none';
+};
+
 export function deltasFor(st, verdicts, { shares = {} } = {}) {
   const q = st.q;
   const deltas = {};
@@ -1206,7 +1276,7 @@ export function deltasFor(st, verdicts, { shares = {} } = {}) {
       const won = g.share > 0;
       // Mit Hinweisen: Es zählt der kleinste Wert im Team (wer am meisten Hinweise gesehen hat).
       const value = Math.min(...g.answered.map((u) => valueFor(q, u)));
-      const base = won ? Math.round(value * g.share) : scoreDelta(value, false, { rules: st.rules });
+      const base = won ? Math.round(value * g.share) : scoreDelta(value, false, { rules: rulesFor(st, q) });
       const parts = split ? splitEven(base, g.members.length) : g.members.map(() => base);
       g.members.forEach((u, i) => {
         deltas[u] = effectiveDelta(st, u, parts[i]);
@@ -1219,7 +1289,7 @@ export function deltasFor(st, verdicts, { shares = {} } = {}) {
     if (v !== true && v !== false) return;
     const value = valueFor(q, uid);
     const sh = shares[uid] != null ? Math.max(0, Math.min(1, Number(shares[uid]) || 0)) : 1;
-    deltas[uid] = effectiveDelta(st, uid, scoreDelta(v ? Math.round(value * sh) : value, v, { stolen: stolenOf(q, uid), rules: st.rules }));
+    deltas[uid] = effectiveDelta(st, uid, scoreDelta(v ? Math.round(value * sh) : value, v, { stolen: stolenOf(q, uid), rules: rulesFor(st, q) }));
     ok[uid] = v;
   });
   if (t.fixed) {
@@ -1324,6 +1394,9 @@ export function changeDeadline(st, { now, op, seconds = 10 }) {
   else if (op === 'set') deadline = sec > 0 ? from + sec * 1000 : null;
   else if (op === 'stop') deadline = null;
   else if (op === 'restart') deadline = from + ((q.time || st.rules.answerTime || 30) * 1000);
+  // Mehr Zeit oder Timer aus nach „Zeit um“: Es geht weiter.
+  if (q.timeUp && op !== 'add' && op !== 'set' && op !== 'stop' && op !== 'restart') return st;
+  if (q.timeUp) return bump({ ...st, q: { ...q, deadline: deadline && deadline > now ? deadline : null, timeUp: false } });
   if (deadline === q.deadline) return st;
   return bump({ ...st, q: { ...q, deadline } });
 }
@@ -1388,6 +1461,26 @@ export function putBack(st) {
     jokers = { ...jokers, left: { ...jokers.left, [j.uid]: { ...mine, [j.type]: mine[j.type] + 1 } } };
   }
   return bump({ ...st, phase: 'board', q: null, fx: {}, jokers });
+}
+
+/**
+ * Frage ganz zurücklegen – auch nach der Wertung (Ersatz, wenn der Verlauf des Hosts fehlt):
+ * Punkte der Frage zurück, versteckter Joker zurück, eingesetzter Joker zurück, Feld wieder offen.
+ */
+export function putBackAll(st) {
+  const q = st.q;
+  if (!q) return st;
+  const scores = { ...(st.scores || {}) };
+  list(q.results).forEach((r) => (scores[r.uid] = (scores[r.uid] || 0) - (r.delta || 0)));
+  let s = { ...st, scores, q: { ...q, results: [] } };
+  if (q.prize && PRIZE_TYPES.includes(q.prize.type)) {
+    list(q.prize.to).forEach((u) => (s = q.prize.type === 'duel' ? giveDuel(s, u, -1) : giveJoker(s, u, q.prize.type, -1)));
+  }
+  const used = { ...(s.used || {}) };
+  delete used[q.tile];
+  const prized = { ...(s.prized || {}) };
+  delete prized[q.tile];
+  return putBack({ ...s, used, prized, q: { ...s.q, results: [] } });
 }
 
 export function showSolution(st, text, solMedia = null, extra = null) {
@@ -1487,6 +1580,7 @@ function mayAnswer(st, uid) {
 function skipTargetWhy(st, uid, target) {
   if (!target || !list(st.order).includes(target)) return 'Wähl aus, wer aussetzen soll.';
   if (target === uid) return 'Du kannst dich nicht selbst aussetzen lassen.';
+  if (st.q && st.q.mode === 'turn' && st.q.picker === target) return 'Wer die Frage ausgesucht hat, kann bei Reihum-Fragen nicht aussetzen.';
   if (st.q && !mayAnswer(st, target)) return 'Diese Person antwortet bei dieser Frage sowieso nicht.';
   return '';
 }
@@ -1836,10 +1930,20 @@ export function startDuelList(st, { item, title, total, seconds = 10, first = nu
   if (!d || d.stage === 'done') return st;
   const sec = Math.max(3, Math.min(120, Math.round(Number(seconds) || 10)));
   const turn = first === d.a || first === d.b ? first : (d.list && d.list.turn) || d.a;
+  // Erst einmal lesen: Die Zeit läuft, wenn der Host „Los“ tippt.
   return bump({
     ...st,
-    duel: { ...d, stage: 'list', question: null, solution: null, given: null, shown: null, revealed: false, list: { item, title: String(title || '').slice(0, 300), total: Math.max(0, Number(total) || 0), seconds: sec, shown: [], turn, deadline: now + sec * 1000, paused: null } },
+    duel: { ...d, stage: 'list', question: null, solution: null, given: null, shown: null, revealed: false, list: { item, title: String(title || '').slice(0, 300), total: Math.max(0, Number(total) || 0), seconds: sec, shown: [], turn, deadline: null, paused: null, waiting: true } },
   });
+}
+
+/** Host tippt „Los“: nach einem kurzen Countdown läuft die Zeit für die Person, die anfängt. */
+export function duelGo(st, { now, countdown = 3 }) {
+  const d = st.duel;
+  const l = d && d.list;
+  if (!l || d.stage !== 'list' || !l.waiting) return st;
+  const startAt = now + Math.max(0, countdown) * 1000;
+  return bump({ ...st, duel: { ...d, list: { ...l, waiting: false, startAt, deadline: startAt + l.seconds * 1000 } } });
 }
 
 /** Host deckt einen genannten Eintrag auf: Er erscheint bei allen, die andere Person ist dran, die Zeit läuft neu. */
@@ -1851,7 +1955,7 @@ export function revealDuelItem(st, { i, text, now }) {
   const done = shown.length >= l.total;
   return bump({
     ...st,
-    duel: { ...d, stage: 'list', loser: null, list: { ...l, shown, turn: duelOther(d, l.turn), deadline: done ? null : now + l.seconds * 1000, paused: null, done } },
+    duel: { ...d, stage: 'list', loser: null, list: { ...l, shown, turn: duelOther(d, l.turn), deadline: done ? null : now + l.seconds * 1000, paused: null, done, waiting: false } },
   });
 }
 
@@ -2068,3 +2172,70 @@ export function stopMediaTest(st) {
 
 /** Kennung der Rückmeldung zum laufenden Test (kommt über den Kanal „ready“). */
 export const mediaTestKey = (st) => (st && st.mtest ? `mt${st.mtest.id}` : null);
+
+
+// ---------- Verlauf: einen früheren Stand wieder aufnehmen ----------
+
+/**
+ * Stand aus dem Verlauf wieder aufnehmen. shift: so viele ms ist der Stand alt – laufende Zeiten
+ * (Timer, Joker-Runde, Buzzer-Freigabe, Video, Duell) gehen dort weiter, wo sie damals standen.
+ * fresh: { buzzId, attempt } – die größten schon benutzten Nummern dieser Frage. Buzzer und
+ * Einzelantwort bekommen eine neue Runde, damit alte Eingaben nicht sofort noch einmal zählen.
+ * keep: Merker aus dem jetzigen Stand, welche Eingaben schon verarbeitet sind (Joker, Feldwahl).
+ */
+export function resumeAt(st, { shift = 0, fresh = null, keep = null } = {}) {
+  const mv = (t) => (typeof t === 'number' && t > 0 ? t + Math.max(0, shift) : t);
+  let s = { ...st };
+  const q = s.q;
+  if (q) {
+    const nq = { ...q };
+    if (q.deadline) nq.deadline = mv(q.deadline);
+    if (q.jokerUntil) nq.jokerUntil = mv(q.jokerUntil);
+    ['play', 'solPlay'].forEach((k) => {
+      if (q[k] && q[k].state === 'play') nq[k] = { ...q[k], at: mv(q[k].at) };
+    });
+    if (q.buzz) nq.buzz = { ...q.buzz, openAt: mv(q.buzz.openAt) };
+    if (fresh && (q.stage === 'buzz' || q.stage === 'answer')) {
+      nq.attempt = Math.max(q.attempt || 1, Number(fresh.attempt) || 0) + 1;
+      if (q.stage === 'buzz' && q.buzz) nq.buzz = { ...nq.buzz, id: Math.max(q.buzz.id || 0, Number(fresh.buzzId) || 0) + 1, times: null, winner: null };
+    }
+    s.q = nq;
+  }
+  const l = s.duel && s.duel.list;
+  if (l && (l.deadline || l.startAt)) s.duel = { ...s.duel, list: { ...l, ...(l.deadline ? { deadline: mv(l.deadline) } : {}), ...(l.startAt ? { startAt: mv(l.startAt) } : {}) } };
+  if (s.mtest && s.mtest.play && s.mtest.play.state === 'play') s.mtest = { ...s.mtest, play: { ...s.mtest.play, at: mv(s.mtest.play.at) } };
+  if (keep) {
+    const jseen = { ...(s.jseen || {}), ...(keep.jseen || {}) };
+    if (Object.keys(jseen).length) s.jseen = jseen;
+    const lastPickAt = Math.max(Number(s.lastPickAt) || 0, Number(keep.lastPickAt) || 0);
+    if (lastPickAt) s.lastPickAt = lastPickAt;
+  }
+  return s;
+}
+
+// ---------- Erklärung einer Kategorie ----------
+
+const introKey = (b, c) => `${b}-${c}`;
+
+/** Soll vor dieser Frage die Erklärung der Kategorie kommen? */
+export function introDue(st, b, c, text) {
+  const mode = (st.rules && st.rules.intros) || 'first';
+  if (mode === 'off' || !String(text || '').trim()) return false;
+  return mode === 'always' || !(st.introSeen && st.introSeen[introKey(b, c)]);
+}
+
+/** Host hat ein Feld gewählt: Erst die Erklärung zeigen, die Frage (und die Joker-Runde) kommt danach. */
+export function showIntro(st, { b, c, r, text, now, pickAt = null }) {
+  if (!canPick(st, b, c, r)) return st;
+  return bump({
+    ...st,
+    intro: { b, c, r, cat: st.boards[b].cats[c].name, value: tileValue(st, b, c, r), text: String(text || '').slice(0, 2000), at: now, ...(pickAt ? { pickAt } : {}) },
+  });
+}
+
+/** Erklärung schließen. seen: als gelesen merken (sonst kommt sie beim nächsten Mal wieder). */
+export function closeIntro(st, { seen = true } = {}) {
+  const i = st.intro;
+  if (!i) return st;
+  return bump({ ...st, intro: null, ...(seen ? { introSeen: { ...(st.introSeen || {}), [introKey(i.b, i.c)]: true } } : {}) });
+}

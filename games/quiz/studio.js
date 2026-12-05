@@ -157,6 +157,7 @@ function editorGrid(quiz) {
       .map(
         (c, ci) => `<div class="ecat"><input data-e="cat" data-c="${ci}" value="${esc(c.name)}" maxlength="40" aria-label="Name der Kategorie ${ci + 1}">
         ${Q.isTeamKind(c.team) ? `<span class="ecat-team" title="Team-Kategorie: ${esc(Q.TEAM_SHORT[c.team])}">${ICON.team}</span>` : ''}
+        ${String(c.intro || '').trim() ? '<span class="ecat-intro" title="Mit Erklärung vor der ersten Frage">?</span>' : ''}
         <button class="icon-btn small" data-action="quiz:e-cat-menu" data-c="${ci}" aria-label="Kategorie ${ci + 1} verschieben oder entfernen">${ICON.dots}</button></div>`
       )
       .join('');
@@ -1171,7 +1172,10 @@ Object.assign(actions, {
     const curTeam = Q.isTeamKind(board.categories[ci].team) ? board.categories[ci].team : '';
     openSheet({
       title: board.categories[ci].name || `Kategorie ${ci + 1}`,
-      body: `<div class="stack-tight"><span class="field-label">Team-Fragen in dieser Kategorie</span>
+      body: `<div class="stack-tight"><span class="field-label">Erklärung zur Kategorie</span>
+        <p class="hint">${String(board.categories[ci].intro || '').trim() ? `„${esc(String(board.categories[ci].intro).slice(0, 90))}${String(board.categories[ci].intro).length > 90 ? ' …' : ''}“` : 'Noch keine. Sie erscheint im Spiel bei allen, bevor die erste Frage der Kategorie aufgeht – z. B. wie ein Soundboard funktioniert.'}</p>
+        <div class="row-wrap"><button class="btn secondary" data-sa="intro">${String(board.categories[ci].intro || '').trim() ? 'Erklärung bearbeiten' : 'Erklärung schreiben'}</button></div></div>
+      <div class="stack-tight"><span class="field-label">Team-Fragen in dieser Kategorie</span>
         <div class="row-wrap">${[['', 'Keine'], ...Object.entries(Q.TEAM_SHORT)]
           .map(([k, l]) => `<button class="btn ${curTeam === k ? 'primary' : 'secondary'}" data-sa="team" data-team="${k}" aria-pressed="${curTeam === k}">${esc(l)}</button>`)
           .join('')}</div>
@@ -1184,6 +1188,7 @@ Object.assign(actions, {
         sh.close();
         const qz = editorQuiz();
         const bd = qz.boards[E.board];
+        if (action === 'intro') return openIntroEditor(ci);
         if (action === 'team') bd.categories[ci].team = Q.isTeamKind(b2.dataset.team) ? b2.dataset.team : '';
         if (action === 'left' || action === 'right') {
           const j = action === 'left' ? ci - 1 : ci + 1;
@@ -1237,6 +1242,40 @@ Object.assign(actions, {
     return true;
   }),
 });
+
+/** Erklärung einer Kategorie schreiben. */
+function openIntroEditor(ci) {
+  const qz = editorQuiz();
+  const cat = qz && qz.boards[E.board] && qz.boards[E.board].categories[ci];
+  if (!cat) return;
+  openSheet({
+    title: `Erklärung: ${cat.name || `Kategorie ${ci + 1}`}`,
+    wide: true,
+    body: `<form class="stack" data-sheet-form="intro" novalidate>
+      <label class="field"><span>So funktioniert die Kategorie</span>
+        <textarea name="intro" rows="7" maxlength="2000" placeholder="z. B. Ihr hört ein Geräusch aus einem Spiel. Wer zuerst weiß, welcher Charakter es macht, buzzert. Ihr dürft nur einmal raten." data-autofocus>${esc(cat.intro || '')}</textarea></label>
+      <p class="hint">Erscheint bei allen, bevor die erste Frage dieser Kategorie aufgeht – erst danach kommt die Joker-Runde. Ob sie nur beim ersten Mal, jedes Mal oder nie kommt, stellst du im Spiel unter Regeln ein. Leere Zeile = neuer Absatz.</p>
+      <div class="sheet-actions"><button class="btn primary" type="submit">Speichern</button>${cat.intro ? '<button class="btn ghost danger" type="button" data-sa="clear">Erklärung löschen</button>' : ''}</div></form>`,
+    onSubmit(form, sh) {
+      const q2 = editorQuiz();
+      const c2 = q2 && q2.boards[E.board] && q2.boards[E.board].categories[ci];
+      if (!c2) return sh.close();
+      c2.intro = String(form.intro.value || '').replace(/\r\n?/g, '\n').trim().slice(0, 2000);
+      save(q2);
+      sh.close();
+      renderEditor();
+    },
+    onAction(action, b2, sh) {
+      if (action !== 'clear') return;
+      const q2 = editorQuiz();
+      const c2 = q2 && q2.boards[E.board] && q2.boards[E.board].categories[ci];
+      if (c2) c2.intro = '';
+      save(q2);
+      sh.close();
+      renderEditor();
+    },
+  });
+}
 
 async function duelEdit(fn) {
   flushEditor();

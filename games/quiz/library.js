@@ -249,6 +249,7 @@ export function validateQuiz(raw) {
           return {
             name: str(c && (c.name ?? c.title), 40) || `Kategorie ${ci + 1}`,
             team: teamOf(c && c.team, false),
+            intro: str(c && (c.intro ?? c.erklaerung ?? c.erklärung), 2000),
             questions: qs.slice(0, LIMITS.rows).map((q, qi) => normalizeQuestion(q, (qi + 1) * 100, errors, `Board ${bi + 1}, „${str(c && c.name, 40) || ci + 1}“, Frage ${qi + 1}`)),
           };
         }),
