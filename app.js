@@ -10,7 +10,7 @@ import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.8.0';
+const VERSION = '2.8.1';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -453,7 +453,7 @@ function render() {
 
 function topbar({ tape = null, back = null, title = null } = {}) {
   const menu = `<button class="icon-btn" data-action="menu" aria-label="Menü öffnen">${ICON.menu}</button>`;
-  const right = emotes && emotes.size ? `<div class="topbar-right">${emotes.buttonHTML()}${menu}</div>` : menu;
+  const right = emotes ? `<div class="topbar-right">${emotes.buttonHTML()}${menu}</div>` : menu;
   let left;
   if (back) {
     left = `<div class="row"><button class="icon-btn" data-action="${esc(back)}" aria-label="Zurück">${ICON.back}</button>${
@@ -699,7 +699,8 @@ function openMenu() {
         <div class="sheet-actions">
           <button class="btn secondary" data-sa="invite">Freunde einladen</button>
           <button class="btn secondary" data-sa="code">Gruppencode ansehen oder ändern</button>
-          <button class="btn secondary" data-sa="members">Mitglieder verwalten</button></div>`
+          <button class="btn secondary" data-sa="members">Mitglieder verwalten</button>
+          <button class="btn secondary" data-sa="emotes">Emotes verwalten</button></div>`
           : ''
       }
       ${ctx.boot === 'ready' ? '<hr><button class="btn ghost danger" data-sa="leave-group">Gruppe verlassen</button>' : ''}
@@ -725,6 +726,10 @@ function openMenu() {
       if (action === 'members') {
         api2.close();
         openMembers();
+      }
+      if (action === 'emotes') {
+        api2.close();
+        if (emotes) emotes.openManager();
       }
       if (action === 'leave-group') {
         api2.close();

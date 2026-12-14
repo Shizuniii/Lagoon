@@ -23,7 +23,7 @@ Schließt du die App oder ist das Netz kurz weg, landest du beim nächsten Öffn
 
 - Gegen Spam: Nach jedem Emote kurz warten (3 Sekunden, der Ring am Knopf zeigt es), höchstens 5 in 30 Sekunden, und pro Person ist immer nur eins zu sehen. Die Datenbank-Regeln lassen auch mit Tricks höchstens eins alle 2 Sekunden durch.
 - **Bei mir ausblenden** (im Emote-Fenster) gilt nur für dich. Wer den Raum leitet, kann Emotes mit **Für alle ausschalten** für den ganzen Raum abschalten und wieder einschalten.
-- Welche Emotes es gibt, steht in `emotes/liste.js` (siehe **Emotes hinzufügen**). Solange die Liste leer ist, gibt es keinen Emote-Knopf. Zum Ausprobieren ohne echte Emotes: die App mit `?dev` am Ende der Adresse öffnen, dann gibt es ein paar Platzhalter.
+- Welche Emotes es gibt, legt der Gruppenbesitzer in der App fest (siehe **Emotes hinzufügen**). Solange es keine gibt, gibt es keinen Emote-Knopf. Zum Ausprobieren ohne echte Emotes: die App mit `?dev` am Ende der Adresse öffnen, dann gibt es ein paar Platzhalter.
 
 ### Wer bin ich?
 
@@ -327,6 +327,7 @@ Menü (☰) → **Freunde einladen**. Das öffnet z. B. WhatsApp oder Discord mi
 | Quizwand: Fragen und Lösungen sehen, werten, Punkte korrigieren, Joker geben/einsetzen/zurückgeben, Medien steuern | | ✓ | |
 | Quizwand: Feld wählen, Joker einsetzen, antworten, buzzern | | | ✓ |
 | Quizwand: Buzzer einzelner Personen freigeben oder sperren | | ✓ | |
+| Emotes der Gruppe hinzufügen, umbenennen, sortieren, löschen | ✓ | | |
 | Emotes für den ganzen Raum aus- und einschalten | | ✓ | |
 | Emotes schicken, bei sich ausblenden | | ✓ | ✓ |
 
@@ -395,7 +396,7 @@ Betrifft das dein Gerät als Gruppenbesitzer: Tritt mit dem Code wieder bei, öf
 
 **Testen im normalen Browser-Tab** – Hänge `?dev` an die Adresse (`…/spieleabend/?dev`). Das überspringt nur den Installations-Hinweis; der Gruppencode wird trotzdem verlangt. In einem **Inkognito-Fenster** kannst du so am PC als zweite Person mitspielen und z. B. dein eigenes Quiz testen. (Ein normales zweites Fenster gilt als dieselbe Person.) Die Test-Person entfernst du danach unter **Mitglieder verwalten**.
 
-**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.4.0), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
+**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.8.1), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
 
 ---
 
@@ -416,18 +417,16 @@ Tipp für den Quiz-Abend: Lass das Host-Fenster sichtbar (nicht minimiert). Die 
 
 ## Emotes hinzufügen
 
-1. Das Bild in den Ordner `emotes/` legen – am besten quadratisch, etwa 256 × 256 Pixel, als `.webp`, `.png` oder `.gif` (bewegt geht auch) mit durchsichtigem Hintergrund. Den weißen Sticker-Rand macht die App selbst. Klein halten (unter 100 KB), weil jedes Gerät das Bild lädt.
-2. In `emotes/liste.js` einen Eintrag ergänzen:
-   ```js
-   export const EMOTES = [
-     { id: 'gg', name: 'GG', datei: 'gg.webp', gruppe: 'Gaming' },
-     { id: 'kawaii', name: 'Kawaii', datei: 'kawaii.gif', gruppe: 'Anime' },
-   ];
-   ```
-   - `id`: kurz, nur a–z, 0–9 und Bindestrich, höchstens 32 Zeichen. Damit wird das Emote verschickt – also nicht mehr ändern und keine id doppelt.
-   - `name`: steht beim Darüberfahren da (und für Screenreader).
-   - `gruppe`: optional, Emotes mit gleicher Gruppe stehen im Fenster zusammen (z. B. Memes, Anime, Gaming).
-3. Hochladen wie gewohnt. Wer eine ältere App-Version hat, sieht neue Emotes erst nach dem Neuladen (bis dahin werden sie bei ihm einfach nicht angezeigt).
+Emotes legst du als Gruppenbesitzer direkt in der App an: Menü (☰) → **Emotes verwalten** (oder im Emote-Fenster eines Raums). Die Bilder liegen in eurer Datenbank, nicht im Repository – sehen und schicken kann sie nur, wer in der Gruppe ist.
+
+1. Ein Bild besorgen, am besten quadratisch mit durchsichtigem Hintergrund (z. B. von einer Emote-Seite: Rechtsklick → **Bild speichern unter …**).
+2. **Bilder hinzufügen** und eine oder mehrere Dateien wählen. Oder ein kopiertes Bild im Fenster mit **Strg+V** einfügen bzw. hineinziehen.
+   - Standbilder verkleinert die App selbst (auf 256 Pixel), die Durchsichtigkeit bleibt.
+   - Bewegte Bilder (GIF, bewegtes WebP oder PNG) bleiben, wie sie sind, und dürfen höchstens 500 KB groß sein. Ist eins größer, nimm eine kleinere Version (z. B. 128 Pixel).
+3. Jedes Emote bekommt erst den Dateinamen als Namen. In der Liste änderst du **Name** und **Gruppe** (z. B. Gefühle, Spiel, Anime, Memes) und die **Reihenfolge** mit ↑ ↓. Im Emote-Fenster stehen die Emotes nach Gruppen zusammen.
+4. Mit dem Papierkorb löschst du ein Emote für alle.
+
+Bis zu 60 Emotes gehen. Jedes Gerät lädt ein Bild nur einmal und merkt es sich; geänderte oder gelöschte Emotes räumt die App dort selbst auf. Fügst du ein Bild per Link ein (z. B. aus einem anderen Tab hineingezogen), klappt das nur, wenn die Seite es erlaubt – sonst das Bild erst speichern.
 
 ---
 
@@ -455,7 +454,7 @@ Firebase im kostenlosen Spark-Tarif reicht locker: bis zu 100 Geräte gleichzeit
 | `app.js` | Plattform: Gruppe, Startseite, Räume, Menü |
 | `core/backend.js` | Verbindung zu Firebase, Online-Status, Ping |
 | `core/ui.js` | Gemeinsame Bausteine (Zettel, Fenster, Töne) |
-| `core/emotes.js`, `emotes/` | Emotes im Raum (`emotes/liste.js` und die Bilder) |
+| `core/emotes.js` | Emotes im Raum und ihre Verwaltung |
 | `games/index.js` | Liste der Spiele – hier wird ein neues Spiel eingetragen |
 | `games/werbinich/` | Wer bin ich? (`logic.js` Spielregeln und Rechte, `game.js` Bildschirme, `topics.js` eingebaute Themen, `catalog.js` Themenliste bearbeiten, `images.js` Bilder für Zettel) |
 | `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `game.js` Bildschirme und Host-Steuerung) |

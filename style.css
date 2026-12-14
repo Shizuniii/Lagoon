@@ -578,7 +578,7 @@ body.has-turnbar .toast { bottom: calc(200px + var(--safe-b)); }
    ========================================================= */
 .topbar-title { font-weight: 750; font-size: var(--t-lead); }
 .topbar-right { display: flex; align-items: center; gap: 6px; }
-.topbar:has(.topbar-right) .tape { max-width: calc(100% - 106px); }
+.topbar:has(.emote-btn:not([hidden])) .tape { max-width: calc(100% - 106px); }
 
 /* ---------- Emotes (Sticker im Raum) ---------- */
 .emote-btn { position: relative; }
@@ -616,6 +616,24 @@ body.has-turnbar .toast { bottom: calc(200px + var(--safe-b)); }
 .emote-opts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; border-top: 1.5px solid var(--edge); padding-top: 8px; }
 .emote-opts .check-row { min-height: 40px; font-size: var(--t-meta); }
 .emote-opts .btn { width: auto; }
+/* Emotes verwalten (Gruppenbesitzer) */
+.em-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.em-row {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 8px; border-radius: 12px; background: var(--board); border: 1.5px solid var(--edge);
+}
+.em-thumb { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 10px; background: var(--night); overflow: hidden; }
+.em-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.em-fields { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.em-fields .input { min-height: 40px; padding: 8px 12px; background: var(--night); font-size: var(--t-meta); }
+.em-fields .input:focus { border-color: var(--c-yellow); }
+.em-btns { display: flex; gap: 2px; }
+.em-status:empty { display: none; }
+@media (max-width: 520px) {
+  .em-row { grid-template-columns: 56px minmax(0, 1fr); }
+  .em-thumb { width: 56px; height: 56px; }
+  .em-btns { grid-column: 1 / -1; justify-content: flex-end; }
+}
 /* Sticker mit weißem Rand – wie in Chats */
 .emote-sticker img, .emote-pick img {
   filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
