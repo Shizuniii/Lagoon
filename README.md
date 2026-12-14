@@ -170,13 +170,20 @@ In beiden Arten gilt: **Pro Frage geht nur ein Joker, und pro Person nur einer a
 - **Joker zurückgeben** (Knopf über der Frage bzw. auf dem Board): Der Joker wirkt nicht mehr, und die Person bekommt ihn zurück. Schon vergebene Punkte bleiben – die korrigierst du bei Bedarf selbst.
 - Legst du eine Frage zurück, bekommt die Person ihren Joker ebenfalls wieder.
 
+**Joker, der nicht zum Einsatz kam, kommt zurück** – automatisch, wenn die Frage endet:
+- **Doppelt, Schutzschild, 50:50, Spicken:** wenn die Person bei der Frage gar nicht zum Antworten gekommen ist (z. B. beim Buzzer nicht drangekommen, bei „Alle“ nichts abgegeben). Wer geantwortet hat – auch falsch oder richtig ohne Schild-Bedarf –, hat den Joker verbraucht.
+- **Aussetzen:** bei Reihum-Fragen, wenn die Frage gar nicht bis zur ausgesetzten Person gekommen wäre (z. B. die Person, die gewählt hat, lag gleich richtig). Bei Buzzer- und „Alle“-Fragen war sie wirklich draußen – dann ist er verbraucht.
+- **Neues Feld** wirkt sofort und kommt nie zurück. Joker, die du als Host verschenkt hast, auch nicht.
+- Endet die Frage schon in der Joker-Runde, kommt jeder eingesetzte Joker zurück.
+Alle sehen dazu kurz „… bekommt den Joker zurück – er kam nicht zum Einsatz“.
+
 | Joker | Was er tut | Passt nur, wenn … |
 |---|---|---|
 | Doppelt | Diese Frage zählt für dich doppelt, Gewinn wie Abzug. | du bei der Frage antworten kannst |
 | Aussetzen | Eine Person deiner Wahl setzt bei dieser Frage aus. Wer bei einer Reihum-Frage das Feld gewählt hat, ist geschützt (der Joker kommt dann zurück). | die Person bei der Frage antworten könnte |
 | Spicken | Du siehst **live**, was die anderen gerade eintippen oder auswählen, und wer schon abgegeben hat. Übernommen wird nichts – deine Antwort gibst du selbst ab. | die Frage für alle ist |
 | 50:50 | Alle falschen Antworten bis auf eine verschwinden, nur bei dir. | es eine Auswahlfrage mit mindestens 3 Antworten ist |
-| Schutzschild | Liegst du daneben, kostet es dich keine Punkte. | falsche Antworten gerade Punkte kosten |
+| Schutzschild | Liegst du daneben, kostet es dich keine Punkte. | falsche Antworten gerade Punkte kosten (bei Schätzfragen nur mit der Regel „Schätzfragen können Minuspunkte geben“) |
 | Neues Feld | Das Feld bleibt offen, du wählst ein anderes (nur Joker-Runde). | du das Feld gewählt hast |
 
 „Bei der Frage antworten können“ heißt: Bei Solo (und Reihum mit „Frage ist weg“) antwortet nur, wer das Feld gewählt hat – sonst kann es jede Person werden.

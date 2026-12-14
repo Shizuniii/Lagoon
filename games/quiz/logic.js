@@ -1375,7 +1375,51 @@ export function closeQuestion(st, { now, winner = null }) {
   // done: Ohne Gewinner wäre der Eintrag sonst leer – und leere Einträge lässt die Datenbank weg (Feld wieder offen).
   const used = { ...(st.used || {}), [q.tile || tileKey(q.b, q.c, q.r)]: { done: true, ...(winner ? { by: winner } : {}), ...(ok.length ? { ok } : {}) } };
   // Joker gelten genau für eine Frage – danach ist ihre Wirkung vorbei.
-  return bump({ ...st, used, fx: {}, q: { ...q, stage: 'closed', winner: winner || null, answering: null, deadline: null, timeUp: false, closedAt: now } });
+  let s = { ...st, used, fx: {}, q: { ...q, stage: 'closed', winner: winner || null, answering: null, deadline: null, timeUp: false, closedAt: now } };
+  // Kam der Joker gar nicht zum Einsatz, bekommt die Person ihn zurück (geprüft mit dem Stand vor dem Schließen).
+  const j = q.joker;
+  if (jokerUnused(st, { winner })) {
+    s = returnJoker(s, j.uid, j.type);
+    s = { ...s, q: { ...s.q, joker: { ...j, back: true } } };
+    s = logJoker(s, { id: `${q.key}-unused`, type: j.type, uid: j.uid, target: j.target || null, at: now, back: 'unused' });
+  }
+  return bump(s);
+}
+
+/**
+ * Kam der Joker dieser Frage gar nicht zum Einsatz? Dann gibt es ihn beim Schließen zurück.
+ * - Doppelt, Schutzschild, 50:50, Spicken: Die Person ist nie zum Antworten gekommen
+ *   (keine Wertung, keine Abgabe, nie dran gewesen).
+ * - Aussetzen: Die Person hätte ohnehin nicht antworten können – bei Reihum, wenn die Frage
+ *   gar nicht bis zu ihr weitergegangen wäre. Bei Buzzer und „Alle“ war sie wirklich draußen.
+ * - Neues Feld wirkt sofort; geschenkte Joker des Hosts kommen nicht „zurück“.
+ * Ging die Frage gar nicht erst auf (noch in der Joker-Runde), kommt jeder Joker zurück.
+ */
+export function jokerUnused(st, { winner = null } = {}) {
+  const q = st.q;
+  const j = q && q.joker;
+  if (!j || j.free || j.back || !isJoker(j.type) || j.type === 'swap' || !j.uid) return false;
+  if (q.stage === 'joker') return true;
+  if (j.type === 'skip') return !skipMattered(st, j.target, winner);
+  const u = j.uid;
+  const had = list(q.results).some((r) => r.uid === u) || !!(q.tried && q.tried[u]) || !!(q.given && q.given[u]) || q.answering === u;
+  return !had;
+}
+
+/** Hätte die ausgesetzte Person bei dieser Frage eine Chance gehabt? */
+function skipMattered(st, target, winner) {
+  const q = st.q;
+  if (q.mode !== 'turn' || q.team) return true; // Buzzer, Alle, Teams: Sie war wirklich draußen.
+  if (q.buzz) return true; // Nach einer falschen Antwort war der Buzzer offen – ohne sie.
+  const order = list(st.order);
+  const start = order.indexOf(q.picker);
+  if (start < 0 || !order.includes(target)) return true;
+  const off = (u) => (order.indexOf(u) - start + order.length) % order.length;
+  const asked = [...Object.keys(q.tried || {}), q.answering].filter((u) => u && order.includes(u));
+  const last = Math.max(0, ...asked.map(off));
+  if (off(target) < last) return true; // Die Frage ist an ihr vorbei weitergegangen.
+  // Reihum weiter, alle anderen lagen daneben – als Nächste wäre sie drangekommen.
+  return !winner && st.afterWrong === 'next' && order.every((u) => u === target || (q.tried && q.tried[u]));
 }
 
 /** Joker „Neues Feld“: Das Feld bleibt offen, dieselbe Person wählt gleich ein anderes. */
@@ -1459,7 +1503,7 @@ export function putBack(st) {
   if (!st.q || list(st.q.results).length) return st;
   let jokers = st.jokers;
   const j = st.q.joker;
-  if (j && j.uid && !j.free && isJoker(j.type) && jokers && jokers.left && jokers.left[j.uid]) {
+  if (j && j.uid && !j.free && !j.back && isJoker(j.type) && jokers && jokers.left && jokers.left[j.uid]) {
     const mine = jokersLeft(st, j.uid);
     jokers = { ...jokers, left: { ...jokers.left, [j.uid]: { ...mine, [j.type]: mine[j.type] + 1 } } };
   }
@@ -1607,6 +1651,7 @@ function fitWhy(st, uid, type, target) {
       return mayAnswer(st, uid) ? '' : notMine;
     case 'shield':
       if (!st.rules || !st.rules.penalty || st.rules.penalty === 'none') return NO_PENALTY;
+      if (!canLose(st, q)) return 'Schätzfragen kosten gerade keine Punkte – der Schild bringt nichts.';
       return mayAnswer(st, uid) ? '' : notMine;
     case 'skip':
       if (target == null) return skipTargets(st, uid).length ? '' : 'Bei dieser Frage kann niemand aussetzen.';

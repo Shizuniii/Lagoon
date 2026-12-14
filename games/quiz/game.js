@@ -1473,6 +1473,7 @@ function jokerLine(api, room, e) {
   const tgt = e.target === api.uid ? 'dich' : e.target ? pname(api, room, e.target) : 'jemanden';
   const name = Q.isJoker(e.type) ? Q.JOKERS[e.type].name : 'Joker';
   if (e.back === 'host') return me ? `Du bekommst deinen Joker ${name} zurück.` : `${who} bekommt den Joker ${name} zurück.`;
+  if (e.back === 'unused') return me ? `Dein Joker ${name} kam nicht zum Einsatz – du bekommst ihn zurück.` : `${who} bekommt den Joker ${name} zurück – er kam nicht zum Einsatz.`;
   if (e.back) return me ? `Dein Joker ${name} passt nicht zu dieser Frage – du bekommst ihn zurück.` : `Der Joker ${name} von ${who} passt nicht zu dieser Frage – zurückgegeben.`;
   if (e.cancel) return me ? `Du nimmst deinen Joker ${name} zurück.` : `${who} nimmt den Joker ${name} zurück.`;
   const frage = e.armed ? 'die nächste Frage' : 'diese Frage';
