@@ -10,11 +10,14 @@
 import * as Q from './logic.js';
 import { getQuiz, stats, quizFileIds, teamKindAt } from './library.js';
 import { E, screens as studioScreens, actions as studioActions, playableLists, playableQuestions } from './studio.js';
-import { mediaHTML, syncMedia, uploadQuizMedia, loadMediaMap, forgetMediaMap, startPrefetch, stopPrefetch, useLocalFiles, getFile, KIND_LABEL } from './media.js';
+import { mediaHTML, gridHTML, fitGrids, syncMedia, uploadQuizMedia, loadMediaMap, forgetMediaMap, startPrefetch, stopPrefetch, useLocalFiles, getFile, KIND_LABEL, normalizeLayout } from './media.js';
 import {
   COLORS, ICON, esc, makeId, slot, setHTML, fmtSeconds, fmtPoints, toast, openSheet, closeSheets, confirmDialog,
   sound, vibrate, announce, keepScreenOn, steadyInterval,
 } from '../../core/ui.js';
+
+/** Symbol zu einer Medien-Art. */
+const kindIcon = (kind) => ICON[kind === 'youtube' ? 'video' : kind === 'gallery' ? 'image' : kind] || '';
 
 const ID = 'quiz';
 const NAME = 'Quizwand';
@@ -329,6 +332,13 @@ function describeChange(api, a, b) {
   if (changed.length) return `Punkte: ${changed.map((u) => `${nm(u)} ${fmtSigned(((b.scores || {})[u] || 0) - ((a.scores || {})[u] || 0))}`).join(', ')}`;
   if (qa && qb && !qa.timeUp && qb.timeUp) return `Zeit um (${tile(qb)})`;
   if (qa && qb && !same(qa.hints, qb.hints)) return `Hinweis aufgedeckt (${tile(qb)})`;
+  const buzzChanged = qa && qb && qa.key === qb.key && qa.stage === qb.stage && (!same(qa.blocked || {}, qb.blocked || {}) || !same(qa.tried || {}, qb.tried || {}));
+  if (buzzChanged) {
+    const gone = Object.keys({ ...(qa.blocked || {}), ...(qa.tried || {}) }).find((u) => !(qb.blocked || {})[u] && !(qb.tried || {})[u]);
+    const added = Object.keys(qb.blocked || {}).find((u) => !(qa.blocked || {})[u]);
+    if (gone) return `Buzzer freigegeben: ${nm(gone)}`;
+    if (added) return `Buzzer gesperrt: ${nm(added)}`;
+  }
   if (qa && qb && qa.solution == null && qb.solution != null) return `Lösung gezeigt (${tile(qb)})`;
   if (!same(a.rules, b.rules) || a.afterWrong !== b.afterWrong) return 'Regel geändert';
   if (!same(a.teams, b.teams)) return 'Teams geändert';
@@ -558,7 +568,21 @@ function readyCount(api, st) {
 /** Öffentliche Beschreibung eines Mediums – eigene Dateien mit Schlüssel, sobald sie hochgeladen sind. */
 function publicMedia(m) {
   if (!m || !m.kind) return null;
+  if (m.kind === 'gallery') {
+    // Mehrere Bilder: erst zeigen, wenn alle hochgeladen sind (fehlende Dateien fallen weg)
+    const items = (Array.isArray(m.items) ? m.items : []).map(publicMedia);
+    const layout = normalizeLayout(m.layout);
+    if (items.some((it) => it && it.pending)) return { kind: 'gallery', pending: true, layout };
+    const ok = items.filter(Boolean);
+    return ok.length ? { kind: 'gallery', layout, items: ok } : null;
+  }
   const base = { kind: m.kind, start: Number(m.start) || 0, end: Number(m.end) || 0, autoplay: m.autoplay !== false };
+  if (m.kind === 'image') {
+    // Form und Platz im Raster (nur, was die Anzeige braucht)
+    if (m.w > 0 && m.h > 0) Object.assign(base, { w: m.w, h: m.h });
+    if (m.span) base.span = m.span;
+    if (m.caption) base.caption = String(m.caption).slice(0, 80);
+  }
   if (m.src) return { ...base, src: m.src };
   if (m.file) {
     const up = H.media.map && H.media.map[m.file];
@@ -927,11 +951,23 @@ function syncBuzzer(api, room) {
   // Gleiche Runde, aber neue Öffnungszeit (Ton/Video läuft jetzt, Host hat „Jetzt öffnen“ getippt):
   // nur den Öffnungs-Zeitpunkt neu planen. Vorher blieb hier die alte Wartezeit (bis zu 60 s) stehen.
   if (round && round === P.round) {
+    // Mitten in der Runde vom Host freigegeben: Der Buzzer leuchtet jetzt auf, die Zeit zählt ab jetzt.
+    const can = Q.eligibleForBuzz(st).includes(api.uid);
+    if (can && !P.canBuzz && P.open && !P.pressed) {
+      requestAnimationFrame(() => {
+        if (P.round !== round) return;
+        P.shownAt = performance.now();
+        sound('open');
+        vibrate(25);
+      });
+    }
+    P.canBuzz = can;
     if (P.open || P.openAt === q.buzz.openAt) return;
   } else {
     clearTimeout(P.openTimer);
     Object.assign(P, { round, open: false, shownAt: null, pressed: false, reaction: null, tooEarly: false, lockUntil: 0 });
     if (!round) return;
+    P.canBuzz = Q.eligibleForBuzz(st).includes(api.uid);
   }
   clearTimeout(P.openTimer);
   P.openAt = q.buzz.openAt;
@@ -1197,7 +1233,7 @@ function qheadHTML(st, { question = null } = {}) {
   const q = st.q;
   if (q.stage === 'joker') {
     const type = q.type === 'choice' ? `Auswahl, ${q.nopts} Antworten` : Q.QTYPE_LABEL[q.type] || '';
-    const media = q.mkind ? `<span class="qmeta-mode">${ICON[q.mkind === 'youtube' ? 'video' : q.mkind] || ''}mit ${esc(KIND_LABEL[q.mkind] || 'Medium')}</span>` : '';
+    const media = q.mkind ? `<span class="qmeta-mode">${kindIcon(q.mkind)}mit ${q.mkind === 'gallery' ? 'Bildern' : esc(KIND_LABEL[q.mkind] || 'Medium')}</span>` : '';
     const hints = q.nhints > 0 ? `<span class="qmeta-mode">${ICON.bulb}${q.nhints} ${q.nhints === 1 ? 'Hinweis' : 'Hinweise'}</span>` : '';
     const extra = `${q.team ? `<span class="qmeta-mode team">${ICON.team}${esc(Q.TEAM_SHORT[q.team])}</span>` : ''}${q.final ? `<span class="qmeta-mode final">Endspurt ${esc(Q.finalText(st))}</span>` : ''}`;
     const meta = `<div class="qmeta"><span class="qmeta-cat">${esc(q.cat)}</span><span class="qmeta-val">${q.value}</span><span class="qmeta-mode">${Q.MODE_LABEL[q.mode]}</span><span class="qmeta-mode">${esc(type)}</span>${media}${hints}${extra}</div>`;
@@ -1237,7 +1273,7 @@ function qoptsHTML(st, { host = false, question = null } = {}) {
 function qmediaHTML(st) {
   const q = st.q;
   if (!q.media) return '';
-  if (q.media.pending) return `<div class="qmedia pending"><p>${ICON[q.media.kind === 'youtube' ? 'video' : q.media.kind] || ''} ${esc(KIND_LABEL[q.media.kind] || 'Medium')} wird geladen …</p></div>`;
+  if (q.media.pending) return `<div class="qmedia pending"><p>${kindIcon(q.media.kind)} ${esc(KIND_LABEL[q.media.kind] || 'Medium')} ${q.media.kind === 'gallery' ? 'werden' : 'wird'} geladen …</p></div>`;
   return mediaHTML(q.media, { key: q.key });
 }
 
@@ -1254,17 +1290,31 @@ function qhintsHTML(st, { host = false, question = null } = {}) {
   const shown = Q.list(q.hints);
   const rest = Math.max(0, q.nhints - shown.length);
   const live = HINT_LIVE.includes(q.stage);
-  const items = shown
-    .map((h, i) => {
-      const m = h.media
-        ? h.media.pending
-          ? `<p class="muted small">${esc(KIND_LABEL[h.media.kind] || 'Medium')} wird geladen …</p>`
-          : mediaHTML(h.media, { key: `${q.key}-h${i}`, native: true, label: `zu Hinweis ${i + 1}` })
-        : '';
-      return `<li class="qhint"><span class="qhint-n">${ICON.bulb}Hinweis ${i + 1}</span>${h.text ? `<p class="qhint-text">${esc(h.text)}</p>` : ''}${m}</li>`;
-    })
-    .join('');
-  const list = items ? `<ol class="qhints">${items}</ol>` : '';
+  const hintMedia = (h, i) =>
+    h.media
+      ? h.media.pending
+        ? `<p class="muted small">${esc(KIND_LABEL[h.media.kind] || 'Medium')} wird geladen …</p>`
+        : mediaHTML(h.media, { key: `${q.key}-h${i}`, native: true, label: `zu Hinweis ${i + 1}` })
+      : '';
+  // Kacheln: alle Plätze von Anfang an, verdeckte mit Nummer; aufgedeckt: Bild (Text als Unterschrift) oder Text
+  const grid = q.hintGrid
+    ? gridHTML(
+        Array.from({ length: q.nhints }, (_, i) => {
+          const h = shown[i];
+          const span = Q.list(q.hintGrid.spans)[i] || '';
+          if (!h) return { html: `<div class="gcover"><span>${ICON.bulb}</span><span>Hinweis ${i + 1}</span></div>`, covered: true, span, ar: 0 };
+          const m = h.media && !h.media.pending ? h.media : null;
+          if (!h.media) return { html: `<div class="gtext"><p>${esc(h.text)}</p></div>`, span };
+          return { html: hintMedia(h, i), caption: h.text, span, ar: m && m.w > 0 && m.h > 0 ? m.w / m.h : 0 };
+        }),
+        q.hintGrid.layout,
+        { key: `${q.key}-hg`, cls: ' qhint-grid' }
+      )
+    : '';
+  const items = grid
+    ? ''
+    : shown.map((h, i) => `<li class="qhint"><span class="qhint-n">${ICON.bulb}Hinweis ${i + 1}</span>${h.text ? `<p class="qhint-text">${esc(h.text)}</p>` : ''}${hintMedia(h, i)}</li>`).join('');
+  const list = grid || (items ? `<ol class="qhints">${items}</ol>` : '');
   const nextVal = Q.valueAt(q, shown.length + 1);
   let foot = '';
   if (host) {
@@ -1851,7 +1901,7 @@ function mediaControlsHTML(api, st, which = 'media') {
   if (!m) return '';
   if (m.pending) return which === 'media' ? '<p class="muted small">Die Datei wird noch hochgeladen. Sie erscheint bei allen, sobald sie da ist.</p>' : '';
   const r = readyCount(api, st);
-  if (m.kind === 'image') return which === 'media' ? `<p class="muted small">Bild geladen bei ${r.ready} von ${r.total}.</p>` : '';
+  if (m.kind === 'image' || m.kind === 'gallery') return which === 'media' ? `<p class="muted small">${m.kind === 'gallery' ? 'Bilder' : 'Bild'} geladen bei ${r.ready} von ${r.total}.</p>` : '';
   const w = `data-which="${which}"`;
   const note =
     which === 'media'
@@ -1981,14 +2031,25 @@ function buzzStatusHTML(api, room, st, arrivals) {
   const tried = q.tried || {};
   const pressed = new Map(arrivals.map((a) => [a.uid, a.reaction]));
   const can = Q.eligibleForBuzz(st);
+  const blocked = q.blocked || {};
   const rows = Q.list(st.order).map((u) => {
     let tag;
+    // Knopf: wieder freigeben (wer raus ist) oder sperren (wer buzzern kann)
+    let btn = '';
+    const name = esc(pname(api, room, u));
     if (pressed.has(u)) tag = `<span class="bz-tag done">gedrückt ${fmtSeconds(pressed.get(u))}</span>`;
     else if (Q.sitsOut(st, u)) tag = '<span class="bz-tag out">setzt aus</span>';
+    else if (blocked[u]) tag = '<span class="bz-tag out">gesperrt</span>';
     else if (tried[u]) tag = '<span class="bz-tag out">hat schon geantwortet</span>';
     else if (!api.isOnline(u)) tag = '<span class="bz-tag wait">offline</span>';
     else tag = '<span class="bz-tag wait">kann buzzern</span>';
-    return `<li><span class="swatch ${colorOf(api, room, u)}"></span>${esc(pname(api, room, u))}${tag}</li>`;
+    if (!pressed.has(u) && !Q.sitsOut(st, u)) {
+      btn =
+        blocked[u] || tried[u]
+          ? `<button class="btn small ghost" data-action="quiz:buzz-allow" data-uid="${esc(u)}" data-on="1" aria-label="Buzzer für ${name} wieder freigeben">Freigeben</button>`
+          : `<button class="btn small ghost" data-action="quiz:buzz-allow" data-uid="${esc(u)}" data-on="0" aria-label="Buzzer für ${name} sperren">Sperren</button>`;
+    }
+    return `<li><span class="swatch ${colorOf(api, room, u)}"></span>${name}${tag}${btn}</li>`;
   });
   const n = can.filter((u) => !pressed.has(u)).length;
   return `<p class="muted small">${n ? `${n} ${n === 1 ? 'Person kann' : 'Personen können'} noch buzzern.` : 'Niemand kann mehr buzzern.'}</p><ul class="buzz-status">${rows.join('')}</ul>`;
@@ -2361,9 +2422,11 @@ function playerInteraction(api, room, st) {
         ? 'Die anderen buzzern.'
         : Q.sitsOut(st, me)
           ? 'Du setzt bei dieser Frage aus.'
-          : q.team === 'relay'
-            ? 'Dein Team hat bei dieser Frage schon geantwortet.'
-            : 'Du hast bei dieser Frage schon geantwortet.';
+          : q.blocked && q.blocked[me]
+            ? `${esc(hostName(api, room))} hat deinen Buzzer bei dieser Frage gesperrt.`
+            : q.team === 'relay'
+              ? 'Dein Team hat bei dieser Frage schon geantwortet.'
+              : 'Du hast bei dieser Frage schon geantwortet.';
       return `<div class="stage-box"><p class="stage-title">${why}</p></div>`;
     }
     if (q.timeUp) return `<div class="stage-box"><p class="stage-title">${ICON.timer} Zeit um – der Buzzer ist zu.</p><p class="muted small">${esc(hostName(api, room))} entscheidet, wie es weitergeht.</p></div>`;
@@ -3202,12 +3265,22 @@ function syncQuestionMedia(api) {
     roomId: api.roomId,
     now: () => api.b.now(),
     onReady(key) {
-      if (isHost(api, room) || P.readySent[key] || key !== q.key) return;
+      if (isHost(api, room)) return;
+      // Raster: bereit, wenn alle Bilder geladen sind
+      if (q.media && q.media.kind === 'gallery' && key.startsWith(`${q.key}-g`)) {
+        const n = Q.list(q.media.items).length;
+        const done = root.querySelectorAll(`.qgallery[data-grid="${CSS.escape(q.key)}"] .qmedia[data-ready]`).length;
+        if (done < n) return;
+        key = q.key;
+      }
+      if (P.readySent[key] || key !== q.key) return;
       P.readySent[key] = true;
       api.b.sendInput(api.roomId, 'ready', { key }).catch(() => {});
     },
   };
-  if (q.media && !q.media.pending) syncMedia(root, q.media, q.key, q.play, ctx);
+  if (q.media && q.media.kind === 'gallery' && !q.media.pending) {
+    Q.list(q.media.items).forEach((it, i) => syncMedia(root, it, `${q.key}-g${i}`, null, ctx));
+  } else if (q.media && !q.media.pending) syncMedia(root, q.media, q.key, q.play, ctx);
   if (q.solMedia && !q.solMedia.pending) syncMedia(root, q.solMedia, q.key + '-sol', q.solPlay || null, ctx);
   Q.list(q.hints).forEach((h, i) => {
     if (h && h.media && !h.media.pending) syncMedia(root, h.media, `${q.key}-h${i}`, null, ctx);
@@ -3374,6 +3447,7 @@ const QUIZ = {
   },
 
   afterRender(api) {
+    fitGrids();
     syncQuestionMedia(api);
   },
 
@@ -3484,6 +3558,7 @@ const QUIZ = {
     'quiz:quick': (api, btn) => quickJudge(api, btn.dataset.ok === '1'),
     'quiz:skip': (api) => mutate(api, (s) => Q.skipQuestion(s, { now: api.b.now() })),
     'quiz:put-back': (api) => putBackFully(api),
+    'quiz:buzz-allow': (api, btn) => mutate(api, (s) => Q.setBuzzAllowed(s, btn.dataset.uid, btn.dataset.on === '1')),
     'quiz:open-now': (api) => mutate(api, (s) => Q.openBuzzerNow(s, { now: api.b.now() })),
     'quiz:to-review': (api) => mutate(api, (s) => Q.toReview(s)),
     'quiz:verdict': (api, btn) => {

@@ -19,6 +19,12 @@ Wer die App installiert und einmal den Gruppencode eingegeben hat, ist in der Gr
 
 Schließt du die App oder ist das Netz kurz weg, landest du beim nächsten Öffnen wieder in deinem Raum. Verwaiste Räume räumt die App selbst auf.
 
+**Emotes** – in jedem Raum (Wer bin ich und Quizwand) gibt es oben neben dem Menü einen Knopf mit Smiley. Darüber schickst du ein Emote wie einen Sticker: Es taucht bei allen im Raum kurz am Rand auf, mit deinem Namen darunter, und verschwindet wieder. Es fängt keine Klicks ab, beim Buzzern stört es also nicht.
+
+- Gegen Spam: Nach jedem Emote kurz warten (3 Sekunden, der Ring am Knopf zeigt es), höchstens 5 in 30 Sekunden, und pro Person ist immer nur eins zu sehen. Die Datenbank-Regeln lassen auch mit Tricks höchstens eins alle 2 Sekunden durch.
+- **Bei mir ausblenden** (im Emote-Fenster) gilt nur für dich. Wer den Raum leitet, kann Emotes mit **Für alle ausschalten** für den ganzen Raum abschalten und wieder einschalten.
+- Welche Emotes es gibt, steht in `emotes/liste.js` (siehe **Emotes hinzufügen**). Solange die Liste leer ist, gibt es keinen Emote-Knopf. Zum Ausprobieren ohne echte Emotes: die App mit `?dev` am Ende der Adresse öffnen, dann gibt es ein paar Platzhalter.
+
 ### Wer bin ich?
 
 1. **Raum öffnen**, die anderen treten bei. Wer den Raum öffnet, ist Admin.
@@ -68,8 +74,8 @@ Tipp auf ein Feld, um die Frage zu schreiben. Der Fragetext darf auch leer bleib
 - **Freitext** (die anderen tippen die Antwort), **Auswahl** (2 bis 6 Antworten, eine richtig) oder **Schätzfrage** (eine Zahl, siehe unten),
 - weitere Antworten, die auch zählen (z. B. „UdSSR“ neben „Sowjetunion“),
 - wer antwortet (siehe Fragemodi) und auf Wunsch ein **Timer** für diese Frage,
-- **Bild, Video oder Ton** als eigene Datei oder als Link, auch YouTube (siehe unten),
-- **Hinweise** (bis zu 6), jeder mit Text und auf Wunsch eigenem Bild, Video oder Ton (siehe unten),
+- **Bild, Video oder Ton** als eigene Datei oder als Link, auch YouTube, oder **mehrere Bilder** als Raster (siehe unten),
+- **Hinweise** (bis zu 6), jeder mit Text und auf Wunsch eigenem Bild, Video oder Ton – untereinander oder als Kacheln (siehe unten),
 - eine Notiz, die nur du siehst, und ein Medium, das mit der Lösung erscheint.
 
 Mit **Nächste Frage** (oder Strg + Enter) springst du gleich zum Feld darunter. Gespeichert wird automatisch, auch beim Schließen.
@@ -146,6 +152,7 @@ Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** z
 - Aufdecken geht, solange jemand antworten kann (Buzzer offen, jemand antwortet oder alle tippen). Bei **Alle** behält jede Person den Wert von dem Moment, in dem sie abgegeben hat. Wer früher antwortet, bekommt also mehr.
 - Abzüge für falsche Antworten richten sich nach dem aktuellen Wert, Joker wie Doppelt wirken auf den gesenkten Wert.
 - Ist die Frage vorbei, kannst du mit **Übrige Hinweise zeigen** den Rest noch zeigen. An den Punkten ändert das nichts.
+- **Als Kacheln** (im Editor bei den Hinweisen umschalten): Alle sehen von Anfang an die verdeckten Kacheln „Hinweis 1, 2, 3 …“, jedes Aufdecken öffnet die nächste. Eine Kachel zeigt das Bild des Hinweises mit dem Text als Unterschrift, oder nur den Text. Kachelform, Spalten, Nummern und die Größe jeder Kachel stellst du ein wie bei mehreren Bildern (siehe unten); die Vorschau im Editor zeigt alle Kacheln aufgedeckt. Bilder von Hinweisen kannst du mit **Wie Kachel** genau passend zuschneiden.
 
 **Joker** – stellst du in der Lobby ein (0 bis 3 pro Person und Art, am Anfang alle 0). Dort legst du auch fest, **wann** Joker eingesetzt werden – das gilt dann für das ganze Spiel:
 
@@ -196,6 +203,13 @@ Was beim Spicken oder bei 50:50 zu sehen ist, bekommt nur die Person selbst – 
 
 - **Eigene Dateien** wählst du im Editor mit **Datei wählen**. Bilder werden automatisch verkleinert. Ein Video darf höchstens 40 MB groß sein, ein Ton 8 MB. Für längere Videos nimm lieber einen YouTube-Link.
 - **Links:** YouTube oder eine direkte Adresse zu einem Bild, Video oder Ton (muss mit https:// anfangen). Bei Videos und Tönen legst du Start und Ende fest, z. B. 1:20 bis 1:35. Bei YouTube-Links mit Zeitangabe (…&t=42) wird der Start übernommen.
+- **Mehrere Bilder in einer Frage** (z. B. „Welches Bild passt nicht?“ oder vier Screenshots zum Vergleichen): im Editor **Mehrere Bilder** – oder bei einem Bild **Weitere Bilder (Raster)** – und bis zu 12 Bilder auf einmal wählen. Sie erscheinen als Raster, das sich an die Bildschirmbreite anpasst (auf dem Handy höchstens zwei nebeneinander). Einstellbar:
+  - **Kachelform:** **Originalformat** (jedes Bild behält seine Form, die Bilder einer Reihe werden gleich hoch und füllen die Breite – gut bei sehr unterschiedlichen Bildern) oder feste Form: Quadrat, Quer 4:3, Breit 16:9, Hoch 3:4.
+  - **Nebeneinander:** automatisch oder 1 bis 6 Spalten.
+  - **Bild in der Kachel** (bei fester Form): **Ausfüllen** schneidet überstehende Ränder ab, **Ganz zeigen** lässt Platz frei.
+  - **Nummern:** 1, 2, 3 … oder A, B, C … in der Ecke, damit alle sagen können, welches Bild sie meinen.
+  - Pro Bild: Reihenfolge (↑ ↓), **Unterschrift**, **Größe** (doppelt breit, doppelt hoch oder groß 2 × 2, bei fester Form) und **Zuschneiden**. Die Vorschau zeigt das Raster gleich so, wie es im Spiel aussieht.
+- **Zuschneiden** (eigene Bilder, keine Links und keine GIFs): Ausschnitt ziehen und an den Ecken größer oder kleiner machen, mit festem Seitenverhältnis (Original, 1:1, 4:3, 16:9, 3:4, **Wie Kachel**) oder frei. Die anderen bekommen im Spiel nur den Ausschnitt – der Rest des Bildes verlässt dein Gerät nie. Das Original bleibt bei dir, du kannst also jederzeit neu zuschneiden oder mit **Ganzes Bild** zurück.
 - **Groß ansehen:** Ein Bild oder Video antippen (oder den Knopf oben rechts) öffnet es bildschirmfüllend. Zoomen mit Mausrad, zwei Fingern, Doppelklick oder **+ / −**, verschieben durch Ziehen, **Esc** oder **Schließen** beendet. Das macht jede Person für sich – bei den anderen ändert sich nichts.
 - **Im Spiel** erscheint das Medium bei allen mit der Frage. Video und Ton starten von selbst, sobald alle Geräte bereit sind (spätestens nach 8 Sekunden). Bei Buzzer-Fragen mit Video oder Ton geht der Buzzer erst auf, wenn die Wiedergabe läuft.
 - **Nur du steuerst** – bei der Frage und bei der Lösung. Die anderen haben keine Bedienknöpfe; bei ihnen läuft es immer gleichzeitig mit dir. Du hast **Abspielen / Pause / Weiter**, **−5 s** und **+5 s**, **Von vorn** und eine **Zeitleiste**, mit der du an jede Stelle springst (so oft du willst). Gesprungen wird innerhalb des Ausschnitts, den du im Editor mit Start und Ende festgelegt hast. Das Medium zur Lösung erscheint mit „Lösung allen zeigen“ und läuft erst, wenn du auf Abspielen tippst. Bei YouTube-Videos erscheint die Zeitleiste, sobald YouTube die Länge meldet (oder wenn du ein Ende festgelegt hast). Medien in Hinweisen kann dagegen jede Person selbst abspielen.
@@ -210,6 +224,7 @@ Was beim Spicken oder bei 50:50 zu sehen ist, bekommt nur die Person selbst – 
 - Ein erledigtes Feld antippen öffnet es wieder.
 - **Frage zurücklegen** geht in jeder Phase – auch nach der Wertung: Alles von dieser Frage wird zurückgenommen (Punkte, Joker, Ergebnis), als wäre sie nie gewählt worden. Was du währenddessen unabhängig davon geändert hast, bleibt: Regeln und Punkte, die du von Hand vergeben hast. Eine Erklärung, die schon alle gelesen haben, kommt nicht noch einmal. **Niemand weiß es** schließt sie ohne Punkte.
 - Beim Buzzer siehst du, wer noch buzzern kann, wer schon geantwortet hat und wer aussetzt; bei Fragen für alle, wer schon abgegeben hat.
+- **Buzzer für eine Person freigeben oder sperren** (in dieser Liste neben dem Namen): Wer schon falsch geantwortet hat, darf mit **Freigeben** noch einmal buzzern. Mit **Sperren** ist der Buzzer einer Person bei dieser Frage zu – sie sieht, dass du ihn gesperrt hast. Beides gilt nur für die laufende Frage und steht im Verlauf.
 
 **Erklärung einer Kategorie** – im Editor über das Menü einer Kategorie (**Erklärung schreiben**). Im Spiel erscheint sie bei allen, bevor die erste Frage der Kategorie aufgeht; erst wenn du **Weiter zur Frage** tippst, kommt die Joker-Runde und dann die Frage. Unter Regeln stellst du ein: vor der ersten Frage (Standard), vor jeder Frage oder nie. Über das **?** am Kategorienamen zeigst du sie jederzeit noch einmal.
 
@@ -311,6 +326,9 @@ Menü (☰) → **Freunde einladen**. Das öffnet z. B. WhatsApp oder Discord mi
 | Wer bin ich: Admin übernehmen, wenn der Admin offline ist | | | ✓ |
 | Quizwand: Fragen und Lösungen sehen, werten, Punkte korrigieren, Joker geben/einsetzen/zurückgeben, Medien steuern | | ✓ | |
 | Quizwand: Feld wählen, Joker einsetzen, antworten, buzzern | | | ✓ |
+| Quizwand: Buzzer einzelner Personen freigeben oder sperren | | ✓ | |
+| Emotes für den ganzen Raum aus- und einschalten | | ✓ | |
+| Emotes schicken, bei sich ausblenden | | ✓ | ✓ |
 
 Ändert der Besitzer den Gruppencode, bleiben alle bisherigen Mitglieder drin. Neue Leute brauchen ab dann den neuen Code. Wer draußen bleiben soll: erst entfernen, dann den Code ändern.
 
@@ -337,7 +355,8 @@ Quizze lassen sich als `.json`-Datei austauschen. In `vorlagen/quiz-vorlage.json
 - `prize` bei einer Frage: versteckter Joker (`double`, `skip`, `peek`, `fifty`, `shield`, `swap` oder `duel`).
 - `duels` beim Quiz: `{ "lists": [{ "title": "Farben", "items": ["Rot", "Blau"], "seconds": 10 }], "questions": [{ "question": "…", "answer": "…" }] }`.
 - `time`: Timer in Sekunden. `media` / `solutionMedia`: Link mit optional `start`, `end` und `autoplay`.
-- `hints`: bis zu 6 Hinweise, als Text (`"hints": ["erster", "zweiter"]`) oder mit Medium (`{ "text": "…", "media": { "src": "https://…" } }`). `hintCost`: fester Abzug pro Hinweis, ohne gibt es gleich große Stufen.
+- Mehrere Bilder (nur bei `media`): `{ "items": ["https://…/a.png", "https://…/b.png"], "layout": { "shape": "square", "cols": 2, "fit": "cover", "labels": "abc" } }`. `shape`: `auto` (Originalformat), `square`, `landscape` (4:3), `wide` (16:9) oder `portrait` (3:4); `cols` 0 (automatisch) bis 6; `fit` `cover` oder `contain`; `labels` `none`, `num` oder `abc`. Ein Bild darf auch ein Objekt sein mit `caption` (Unterschrift) und `span` (`wide`, `tall`, `big`).
+- `hints`: bis zu 6 Hinweise, als Text (`"hints": ["erster", "zweiter"]`) oder mit Medium (`{ "text": "…", "media": { "src": "https://…" } }`). `hintCost`: fester Abzug pro Hinweis, ohne gibt es gleich große Stufen. `"hintView": "grid"` zeigt sie als Kacheln, eingestellt mit `hintLayout` (wie `layout` oben) und pro Hinweis `span`.
 - `multiplier` bei einem Board: `2` für doppelte Punkte.
 - Beim Import prüft die App die Datei und sagt dir, wenn etwas fehlt (z. B. eine Frage ohne Antwort).
 
@@ -395,6 +414,23 @@ Tipp für den Quiz-Abend: Lass das Host-Fenster sichtbar (nicht minimiert). Die 
 
 ---
 
+## Emotes hinzufügen
+
+1. Das Bild in den Ordner `emotes/` legen – am besten quadratisch, etwa 256 × 256 Pixel, als `.webp`, `.png` oder `.gif` (bewegt geht auch) mit durchsichtigem Hintergrund. Den weißen Sticker-Rand macht die App selbst. Klein halten (unter 100 KB), weil jedes Gerät das Bild lädt.
+2. In `emotes/liste.js` einen Eintrag ergänzen:
+   ```js
+   export const EMOTES = [
+     { id: 'gg', name: 'GG', datei: 'gg.webp', gruppe: 'Gaming' },
+     { id: 'kawaii', name: 'Kawaii', datei: 'kawaii.gif', gruppe: 'Anime' },
+   ];
+   ```
+   - `id`: kurz, nur a–z, 0–9 und Bindestrich, höchstens 32 Zeichen. Damit wird das Emote verschickt – also nicht mehr ändern und keine id doppelt.
+   - `name`: steht beim Darüberfahren da (und für Screenreader).
+   - `gruppe`: optional, Emotes mit gleicher Gruppe stehen im Fenster zusammen (z. B. Memes, Anime, Gaming).
+3. Hochladen wie gewohnt. Wer eine ältere App-Version hat, sieht neue Emotes erst nach dem Neuladen (bis dahin werden sie bei ihm einfach nicht angezeigt).
+
+---
+
 ## Grenzen
 
 - **Schutz gegen Fremde:** Rein kommt nur, wer den Gruppencode kennt. Neue Codes müssen mindestens 10 Zeichen haben; ein gewürfelter Code hat rund 2 Milliarden Möglichkeiten – durch Ausprobieren findet ihn niemand.
@@ -419,9 +455,10 @@ Firebase im kostenlosen Spark-Tarif reicht locker: bis zu 100 Geräte gleichzeit
 | `app.js` | Plattform: Gruppe, Startseite, Räume, Menü |
 | `core/backend.js` | Verbindung zu Firebase, Online-Status, Ping |
 | `core/ui.js` | Gemeinsame Bausteine (Zettel, Fenster, Töne) |
+| `core/emotes.js`, `emotes/` | Emotes im Raum (`emotes/liste.js` und die Bilder) |
 | `games/index.js` | Liste der Spiele – hier wird ein neues Spiel eingetragen |
 | `games/werbinich/` | Wer bin ich? (`logic.js` Spielregeln und Rechte, `game.js` Bildschirme, `topics.js` eingebaute Themen, `catalog.js` Themenliste bearbeiten, `images.js` Bilder für Zettel) |
-| `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne, `game.js` Bildschirme und Host-Steuerung) |
+| `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `game.js` Bildschirme und Host-Steuerung) |
 | `config.js` | Deine Firebase-Daten |
 | `database.rules.json` | Sicherheitsregeln für die Datenbank |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Installierbarkeit als App |

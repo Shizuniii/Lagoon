@@ -4,7 +4,7 @@
 // bis du sie im Spiel aufdeckst.
 
 import { store, makeId } from '../../core/ui.js';
-import { getFile, putFile, deleteFiles, allFileIds, blobToB64, fromB64, isHttps, linkKind, youtubeId } from './media.js';
+import { getFile, putFile, deleteFiles, allFileIds, blobToB64, fromB64, isHttps, linkKind, youtubeId, normalizeLayout, SPANS, GALLERY_MAX } from './media.js';
 import { normalizeTiers, isTeamKind, PRIZE_TYPES, isFilled } from './logic.js';
 
 export const FORMAT = 'spieleabend-quiz';
@@ -48,6 +48,8 @@ export function blankQuestion(value) {
     solutionMedia: null,
     hints: [],
     hintCost: 0,
+    hintView: 'list', // 'list' | 'grid' (Hinweise als Kacheln, die nacheinander aufgehen)
+    hintLayout: normalizeLayout(null, { shape: 'landscape' }),
     note: '',
     team: '',
     prize: '',
@@ -94,6 +96,16 @@ export function parseTolerance(raw) {
 export function normalizeMedia(raw, errors = [], where = '') {
   if (!raw) return null;
   if (typeof raw === 'string') raw = { src: raw };
+  if (typeof raw !== 'object') return null;
+  // Mehrere Bilder als Raster
+  const rawItems = raw.items ?? raw.bilder;
+  if (raw.kind === 'gallery' || Array.isArray(rawItems)) {
+    const items = (Array.isArray(rawItems) ? rawItems : [])
+      .map((it) => normalizeMedia(it && typeof it === 'object' ? { kind: 'image', ...it } : it, errors, where))
+      .filter((it) => it && it.kind === 'image')
+      .slice(0, GALLERY_MAX);
+    return items.length ? { kind: 'gallery', items, layout: normalizeLayout(raw.layout) } : null;
+  }
   const m = { kind: null, src: '', file: '', name: str(raw.name, 120), size: int(raw.size, 0), start: 0, end: 0, autoplay: raw.autoplay !== false };
   if (raw.file) {
     m.file = str(raw.file, 60);
@@ -113,7 +125,50 @@ export function normalizeMedia(raw, errors = [], where = '') {
   const end = num(raw.end);
   m.start = start > 0 ? Math.round(start * 10) / 10 : 0;
   m.end = end > m.start ? Math.round(end * 10) / 10 : 0;
+  if (m.kind === 'image') Object.assign(m, imageExtras(raw));
   return m;
+}
+
+/** Bild: Größe in Pixeln, Zuschnitt (Original bleibt zum erneuten Zuschneiden), Kachelgröße, Bildunterschrift. */
+function imageExtras(raw) {
+  const out = {};
+  const w = int(raw.w, 0);
+  const h = int(raw.h, 0);
+  if (w > 0 && h > 0 && w < 100000 && h < 100000) Object.assign(out, { w, h });
+  if (raw.orig && raw.file) out.orig = str(raw.orig, 60);
+  const c = raw.crop;
+  if (out.orig && c && typeof c === 'object') {
+    const f = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    const crop = { x: f(c.x), y: f(c.y), w: f(c.w), h: f(c.h) };
+    if (crop.w > 0 && crop.h > 0) out.crop = crop;
+  }
+  if (SPANS[raw.span] && raw.span !== 'normal') out.span = raw.span;
+  const caption = str(raw.caption ?? raw.beschriftung, 80);
+  if (caption) out.caption = caption;
+  return out;
+}
+
+/** Alle Medien-Objekte einer Frage (Frage, Lösung, Hinweise; bei Rastern die einzelnen Bilder). */
+export function eachMedia(q, fn) {
+  const visit = (m) => {
+    if (!m || typeof m !== 'object') return;
+    if (m.kind === 'gallery') (Array.isArray(m.items) ? m.items : []).forEach(visit);
+    else fn(m);
+  };
+  if (!q || typeof q !== 'object') return;
+  visit(q.media);
+  visit(q.solutionMedia);
+  (Array.isArray(q.hints) ? q.hints : []).forEach((h) => h && visit(h.media));
+}
+
+/** Medium mit geänderten Einzel-Medien (Raster: jedes Bild); fn darf null liefern = weglassen. */
+export function mapMedia(m, fn) {
+  if (!m || typeof m !== 'object') return m;
+  if (m.kind === 'gallery') {
+    const items = (Array.isArray(m.items) ? m.items : []).map(fn).filter(Boolean);
+    return items.length ? { ...m, items } : null;
+  }
+  return fn(m);
 }
 
 /**
@@ -127,8 +182,10 @@ export function normalizeHints(raw, errors = [], where = '') {
       if (h == null) return null;
       if (typeof h !== 'object') h = { text: h };
       const text = str(h.text ?? h.hinweis ?? h.hint, 300);
-      const media = normalizeMedia(h.media ?? h.medien ?? h.image ?? h.bild ?? null, errors, where);
-      return text || media ? { text, media } : null;
+      let media = normalizeMedia(h.media ?? h.medien ?? h.image ?? h.bild ?? null, errors, where);
+      if (media && media.kind === 'gallery') media = media.items[0]; // Ein Hinweis hat ein Medium
+      const span = SPANS[h.span] && h.span !== 'normal' ? h.span : '';
+      return text || media ? { text, media, ...(span ? { span } : {}) } : null;
     })
     .filter(Boolean)
     .slice(0, LIMITS.hints);
@@ -146,8 +203,11 @@ function normalizeQuestion(raw, fallbackValue, errors, where) {
   const legacyImage = raw.image ?? raw.bild;
   q.media = normalizeMedia(raw.media ?? raw.medien ?? (legacyImage ? { kind: 'image', src: legacyImage } : null), errors, where);
   q.solutionMedia = normalizeMedia(raw.solutionMedia ?? raw.loesungMedien ?? raw.lösungMedien, errors, where);
+  if (q.solutionMedia && q.solutionMedia.kind === 'gallery') q.solutionMedia = q.solutionMedia.items[0]; // Raster gibt es nur bei der Frage
   q.hints = normalizeHints(raw.hints ?? raw.hinweise, errors, where);
   q.hintCost = Math.max(0, Math.min(LIMITS.value, int(raw.hintCost ?? raw.hinweisKosten ?? raw.hinweisAbzug, 0)));
+  q.hintView = raw.hintView === 'grid' && q.hints.length ? 'grid' : 'list';
+  q.hintLayout = normalizeLayout(raw.hintLayout, { shape: 'landscape' });
   q.team = teamOf(raw.team);
   q.prize = prizeOf(raw.prize ?? raw.joker);
   const options = Array.isArray(raw.options ?? raw.optionen) ? (raw.options ?? raw.optionen).map((o) => str(o, 200)) : null;
@@ -292,21 +352,25 @@ export function eachQuestion(quiz, fn) {
   (quiz.boards || []).forEach((b, bi) => (b.categories || []).forEach((c, ci) => (c.questions || []).forEach((q, qi) => fn(q, bi, ci, qi))));
 }
 
-/** Ids aller eigenen Dateien, die ein Quiz benutzt. */
-export function quizFileIds(quiz) {
+/**
+ * Ids aller eigenen Dateien, die ein Quiz benutzt. originals: auch die ungeschnittenen Originale
+ * (zum Aufheben und Exportieren). Ins Spiel gehen nur die gezeigten Dateien.
+ */
+export function quizFileIds(quiz, { originals = false } = {}) {
   const ids = new Set();
-  eachQuestion(quiz, (q) => {
-    if (q.media && q.media.file) ids.add(q.media.file);
-    if (q.solutionMedia && q.solutionMedia.file) ids.add(q.solutionMedia.file);
-    (Array.isArray(q.hints) ? q.hints : []).forEach((h) => h && h.media && h.media.file && ids.add(h.media.file));
-  });
+  eachQuestion(quiz, (q) =>
+    eachMedia(q, (m) => {
+      if (m.file) ids.add(m.file);
+      if (originals && m.orig) ids.add(m.orig);
+    })
+  );
   return [...ids];
 }
 
 /** Dateien wegräumen, die kein Quiz mehr benutzt. */
 export async function cleanupFiles(extraKeep = []) {
   const used = new Set(extraKeep);
-  listQuizzes().forEach((q) => quizFileIds(q).forEach((id) => used.add(id)));
+  listQuizzes().forEach((q) => quizFileIds(q, { originals: true }).forEach((id) => used.add(id)));
   const all = await allFileIds();
   await deleteFiles(all.filter((id) => !used.has(id)));
 }
@@ -324,7 +388,7 @@ export async function exportQuiz(quiz) {
   // eslint-disable-next-line no-unused-vars -- id und updatedAt gehören nicht in die Datei
   const { id, updatedAt, ...rest } = quiz;
   const files = {};
-  for (const fid of quizFileIds(quiz)) {
+  for (const fid of quizFileIds(quiz, { originals: true })) {
     const rec = await getFile(fid);
     if (rec) files[fid] = { name: rec.name, mime: rec.mime, data: await blobToB64(rec.blob) };
   }
@@ -334,7 +398,17 @@ export async function exportQuiz(quiz) {
 }
 
 function remapFiles(raw, map) {
-  const fix = (m) => (m && typeof m === 'object' && m.file ? (map[m.file] ? { ...m, file: map[m.file] } : null) : m);
+  const one = (m) => {
+    if (!m || typeof m !== 'object' || !m.file) return m;
+    if (!map[m.file]) return null;
+    const out = { ...m, file: map[m.file] };
+    if (m.orig) {
+      if (map[m.orig]) out.orig = map[m.orig];
+      else delete out.orig;
+    }
+    return out;
+  };
+  const fix = (m) => mapMedia(m, one);
   (raw.boards || []).forEach((b) =>
     ((b && (b.categories ?? b.kategorien)) || []).forEach((c) =>
       ((c && (c.questions ?? c.fragen)) || []).forEach((q) => {

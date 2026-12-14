@@ -10,7 +10,37 @@ import { mediaPos } from './logic.js';
 
 const MB = 1024 * 1024;
 export const LIMITS = { image: 25 * MB, gif: 5 * MB, audio: 8 * MB, video: 40 * MB };
-export const KIND_LABEL = { image: 'Bild', video: 'Video', audio: 'Ton', youtube: 'YouTube' };
+export const KIND_LABEL = { image: 'Bild', video: 'Video', audio: 'Ton', youtube: 'YouTube', gallery: 'Bilder' };
+
+// ---------- Raster für mehrere Bilder (und Bild-Hinweise) ----------
+
+/** Kachelform: ar = Breite / Höhe. „Originalformat“: jedes Bild behält seine Form, die Reihen werden gleich hoch. */
+export const SHAPES = {
+  auto: { label: 'Originalformat', ar: null },
+  square: { label: 'Quadrat', ar: 1 },
+  landscape: { label: 'Querformat 4:3', ar: 4 / 3 },
+  wide: { label: 'Breitbild 16:9', ar: 16 / 9 },
+  portrait: { label: 'Hochformat 3:4', ar: 3 / 4 },
+};
+/** Größe einer Kachel im Raster (nur bei fester Kachelform). */
+export const SPANS = { normal: 'Normal', wide: 'Doppelt breit', tall: 'Doppelt hoch', big: 'Groß (2 × 2)' };
+export const LABELS = { none: 'Keine', num: '1, 2, 3 …', abc: 'A, B, C …' };
+export const GALLERY_MAX = 12;
+
+export function normalizeLayout(raw, def = {}) {
+  const l = raw && typeof raw === 'object' ? raw : {};
+  const cols = Math.round(Number(l.cols));
+  return {
+    shape: SHAPES[l.shape] ? l.shape : SHAPES[def.shape] ? def.shape : 'auto',
+    cols: cols >= 1 && cols <= 6 ? cols : 0, // 0 = automatisch
+    fit: l.fit === 'contain' ? 'contain' : 'cover',
+    labels: LABELS[l.labels] ? l.labels : 'none',
+  };
+}
+
+/** Spalten bei „automatisch“: je nach Zahl der Bilder. */
+export const autoCols = (n) => (n <= 1 ? 1 : n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : n <= 9 ? 3 : 4);
+export const cellLabel = (labels, i) => (labels === 'num' ? String(i + 1) : labels === 'abc' ? String.fromCharCode(65 + (i % 26)) : '');
 
 // ---------- Zeit und Größe ----------
 
@@ -133,15 +163,16 @@ export function kindOfFile(file) {
   return linkKind(file.name || '');
 }
 
+/** Bild verkleinern; liefert auch die Größe in Pixeln (für die Kacheln im Raster). */
 async function shrinkImage(file, maxSide = 1600, quality = 0.86) {
   let bmp = null;
   try {
     bmp = await createImageBitmap(file);
   } catch {
-    return file;
+    return { blob: file, w: 0, h: 0 };
   }
   const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
-  if (scale === 1 && file.size <= 700 * 1024) return file;
+  if (scale === 1 && file.size <= 700 * 1024) return { blob: file, w: bmp.width, h: bmp.height };
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bmp.width * scale));
   canvas.height = Math.max(1, Math.round(bmp.height * scale));
@@ -152,7 +183,34 @@ async function shrinkImage(file, maxSide = 1600, quality = 0.86) {
     });
   let blob = await encode('image/webp');
   if (!blob || blob.type !== 'image/webp') blob = await encode('image/jpeg');
-  return blob && blob.size < file.size ? blob : file;
+  return blob && blob.size < file.size ? { blob, w: canvas.width, h: canvas.height } : { blob: file, w: bmp.width, h: bmp.height };
+}
+
+async function sizeOnly(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    return { blob: file, w: bmp.width, h: bmp.height };
+  } catch {
+    return { blob: file, w: 0, h: 0 };
+  }
+}
+
+/** Eigene Datei als Adresse für die Vorschau im Editor (bleibt bis zum Neuladen gültig). */
+const LOCAL_URLS = new Map();
+export async function localUrl(id) {
+  if (!id) return null;
+  if (LOCAL_URLS.has(id)) return LOCAL_URLS.get(id);
+  const rec = await getFile(id);
+  if (!rec) return null;
+  const url = URL.createObjectURL(rec.blob);
+  LOCAL_URLS.set(id, url);
+  if (LOCAL_URLS.size > 80) {
+    // älteste freigeben (Maps behalten die Reihenfolge)
+    const [old, oldUrl] = LOCAL_URLS.entries().next().value;
+    URL.revokeObjectURL(oldUrl);
+    LOCAL_URLS.delete(old);
+  }
+  return url;
 }
 
 /** Datei für ein Quiz vorbereiten: Bilder werden verkleinert, zu große Dateien abgelehnt. */
@@ -162,8 +220,8 @@ export async function prepareFile(file) {
   if (kind === 'image') {
     const animated = /gif|svg/.test(file.type);
     if (file.size > (animated ? LIMITS.gif : LIMITS.image)) throw new Error(`Das Bild ist zu groß (höchstens ${fmtSize(animated ? LIMITS.gif : LIMITS.image)}).`);
-    const blob = animated ? file : await shrinkImage(file);
-    return { kind, blob, name: file.name, mime: blob.type || file.type };
+    const out = animated ? await sizeOnly(file) : await shrinkImage(file);
+    return { kind, blob: out.blob, w: out.w, h: out.h, name: file.name, mime: out.blob.type || file.type };
   }
   if (file.size > LIMITS[kind]) {
     throw new Error(`${kind === 'audio' ? 'Die Tondatei' : 'Das Video'} ist zu groß (höchstens ${fmtSize(LIMITS[kind])}). Kürz es oder nimm einen YouTube-Link.`);
@@ -350,11 +408,124 @@ function ytSrc(m, native) {
 }
 
 /**
+ * Raster aus Kacheln – für mehrere Bilder einer Frage und für Hinweise als Kacheln.
+ * cells: [{ html, ar (Breite/Höhe, nur „Originalformat“), span, caption, covered }]
+ * Die Reihenhöhe rechnet fitGrids() passend zur Breite aus.
+ */
+export function gridHTML(cells, layout, { key = '', cls = '' } = {}) {
+  const L = normalizeLayout(layout);
+  const cols = L.cols || autoCols(cells.length);
+  const fixed = SHAPES[L.shape].ar;
+  const spanOk = !!fixed && cols >= 2;
+  const items = cells.map((c, i) => {
+    const span = spanOk && c.span && SPANS[c.span] ? c.span : 'normal';
+    const label = cellLabel(L.labels, i);
+    const ar = fixed ? 0 : c.ar > 0 ? c.ar : 0;
+    const style = fixed ? '' : ` style="--ar:${(ar || 1).toFixed(4)}"${ar ? ' data-ar="1"' : ''}`;
+    return `<div class="gcell span-${span}${c.covered ? ' covered' : ''}" data-gi="${i}"${style}>${c.html || ''}${label ? `<span class="glabel" aria-hidden="true">${label}</span>` : ''}${
+      c.caption ? `<span class="gcap">${esc(c.caption)}</span>` : ''
+    }</div>`;
+  });
+  return `<div class="qgrid shape-${L.shape} fit-${L.fit}${cls}" data-grid="${esc(key)}" data-cols="${cols}"${fixed ? ` data-tar="${fixed}"` : ''}>${items.join('')}</div>`;
+}
+
+/** Reihenhöhe der Raster an die Breite anpassen (nach jedem Zeichnen und bei geänderter Fenstergröße). */
+export function fitGrids(root = document) {
+  root.querySelectorAll('.qgrid').forEach(fitGrid);
+}
+// Ändert sich die Breite eines Rasters (Fenster, Bildlaufleiste, Seitenleiste), passen sich die Reihen an
+const GRID_RO =
+  typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver((entries) =>
+        entries.forEach((e) => {
+          if (e.target.isConnected) fitGrid(e.target);
+          else GRID_RO.unobserve(e.target); // weg aus der Seite: nicht weiter beobachten
+        })
+      )
+    : null;
+function fitGrid(g) {
+  if (GRID_RO && !g.__ro) {
+    g.__ro = true;
+    GRID_RO.observe(g);
+  }
+  const cs = getComputedStyle(g);
+  const width = g.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  if (!(width > 0)) return;
+  let cols = Number(g.dataset.cols) || 1;
+  if (width < 480) cols = Math.min(cols, 2); // Handy: höchstens zwei nebeneinander
+  const gap = parseFloat(cs.columnGap) || 0;
+  const colW = (width - gap * (cols - 1)) / cols;
+  let ar = Number(g.dataset.tar) || 0;
+  if (!ar) {
+    const ars = [...g.children].map((c) => parseFloat(c.style.getPropertyValue('--ar')) || 1);
+    ar = ars.length ? ars.reduce((a, b) => a + b, 0) / ars.length : 1;
+  }
+  const rowh = Math.max(40, Math.round(colW / ar));
+  const key = `${cols}:${rowh}`;
+  if (g.__fit === key) return;
+  g.__fit = key;
+  g.style.setProperty('--c', cols);
+  g.style.setProperty('--rowh', rowh + 'px');
+}
+if (typeof window !== 'undefined' && !GRID_RO) {
+  let t = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(t);
+    t = setTimeout(() => fitGrids(), 120);
+  });
+}
+
+/**
+ * Editor-Vorschau: Bilder ohne bekannte Größe – sobald geladen, Kachel anpassen und Größe melden
+ * (onSize(i, w, h), i = Nummer der Kachel).
+ */
+export function watchGridImages(root, onSize = () => {}) {
+  root.querySelectorAll('.gcell img').forEach((img) => {
+    const cell = img.closest('.gcell');
+    const box = img.closest('.qmedia');
+    const done = () => {
+      if (!img.naturalWidth) return;
+      if (box) noteImageShape(box, img);
+      onSize(Number(cell.dataset.gi), img.naturalWidth, img.naturalHeight);
+    };
+    if (img.complete) done();
+    else img.addEventListener('load', done, { once: true });
+  });
+  fitGrids(root);
+}
+
+/** Kachel im Originalformat: Seitenverhältnis nachtragen, sobald das Bild da ist (falls unbekannt). */
+function noteImageShape(box, img) {
+  const cell = box.closest('.gcell');
+  if (!cell || cell.dataset.ar || !img.naturalWidth || !img.naturalHeight) return;
+  cell.dataset.ar = '1';
+  cell.style.setProperty('--ar', (img.naturalWidth / img.naturalHeight).toFixed(4));
+  const g = cell.closest('.qgrid');
+  if (g) {
+    g.__fit = null;
+    fitGrids(g.parentElement || document);
+  }
+}
+
+/**
  * Feste HTML-Hülle für ein Medium. Sie ändert sich während einer Frage nicht – so läuft die
  * Wiedergabe beim Neuzeichnen einfach weiter. native = eigene Bedienelemente (z. B. bei der Lösung).
  */
 export function mediaHTML(m, { key, native = false, label = 'zur Frage' } = {}) {
   if (!m || !m.kind) return '';
+  if (m.kind === 'gallery') {
+    const items = Array.isArray(m.items) ? m.items : [];
+    return gridHTML(
+      items.map((it, i) => ({
+        html: mediaHTML(it, { key: `${key}-g${i}`, native, label: `${i + 1} ${label}` }),
+        ar: it.w > 0 && it.h > 0 ? it.w / it.h : 0,
+        span: it.span,
+        caption: it.caption,
+      })),
+      m.layout,
+      { key, cls: ' qgallery' }
+    );
+  }
   const k = esc(key);
   const src = m.src ? `src="${esc(m.src)}"` : '';
   const mid = m.file && m.file.mid ? `data-mid="${esc(m.file.mid)}"` : '';
@@ -606,8 +777,14 @@ export function syncMedia(root, m, key, play, ctx) {
       ctx.onReady && ctx.onReady(key);
     };
     if (m.kind === 'image') {
-      if (el.complete && el.naturalWidth) ready();
-      el.addEventListener('load', ready);
+      if (el.complete && el.naturalWidth) {
+        noteImageShape(box, el);
+        ready();
+      }
+      el.addEventListener('load', () => {
+        noteImageShape(box, el);
+        ready();
+      });
     } else if (m.kind === 'youtube') {
       el.addEventListener('load', () => {
         setTimeout(() => {
@@ -723,6 +900,10 @@ export function syncMedia(root, m, key, play, ctx) {
 /** Kleine Vorschau im Editor (mit eigenen Bedienelementen). */
 export async function previewHTML(media) {
   if (!media || !media.kind) return '';
+  if (media.kind === 'gallery') {
+    const items = await Promise.all((media.items || []).map(async (it) => (it.file ? { ...it, src: (await localUrl(it.file)) || '', file: null } : it)));
+    return mediaHTML({ ...media, items }, { key: 'preview', native: true });
+  }
   const start = Number(media.start) || 0;
   const end = Number(media.end) || 0;
   const frag = media.kind === 'audio' || media.kind === 'video' ? (start || end ? `#t=${start}${end ? ',' + end : ''}` : '') : '';

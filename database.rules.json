@@ -118,6 +118,9 @@
             }
           }
         },
+        "emotesOff": {
+          ".validate": "newData.isBoolean()"
+        },
         "catMode": {
           ".validate": "newData.isString() && (newData.val() === 'all' || newData.val() === 'each')"
         },
@@ -162,6 +165,21 @@
             ".validate": "newData.hasChild('key') && newData.child('key').isString() && newData.child('key').val().length <= 60"
           },
           "host": {},
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "reactions": {
+      "$roomId": {
+        ".read": "auth != null && root.child('members').child(auth.uid).exists() && (root.child('rooms').child($roomId).child('players').child(auth.uid).exists() || root.child('rooms').child($roomId).child('host').val() === auth.uid)",
+        ".write": "auth != null && root.child('members').child(auth.uid).exists() && !newData.exists() && (!root.child('rooms').child($roomId).exists() || root.child('rooms').child($roomId).child('host').val() === auth.uid || root.child('rooms').child($roomId).child('admin').val() === auth.uid)",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && root.child('members').child(auth.uid).exists() && (root.child('rooms').child($roomId).child('players').child($uid).exists() || root.child('rooms').child($roomId).child('host').val() === $uid) && root.child('rooms').child($roomId).child('emotesOff').val() !== true && (!data.exists() || now - data.child('at').val() >= 2000)",
+          ".validate": "newData.hasChildren(['e', 'at']) && newData.child('e').isString() && newData.child('e').val().length <= 32 && newData.child('e').val().matches(/^[-a-z0-9]+$/) && newData.child('at').val() === now",
+          "e": {},
+          "at": {},
           "$other": {
             ".validate": false
           }

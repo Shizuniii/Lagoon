@@ -5,11 +5,12 @@ import {
   confirmDialog, unlockAudio, sound, noteHTML,
 } from './core/ui.js';
 import { Backend, isConfigured, isPermissionError } from './core/backend.js';
+import { createEmotes } from './core/emotes.js';
 import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.7.3';
+const VERSION = '2.8.0';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -176,6 +177,9 @@ const api = {
   onlineMeta,
 };
 
+/** Emotes im Raum (core/emotes.js) – entsteht beim Start, sobald klar ist, ob der Testmodus läuft. */
+let emotes = null;
+
 // ---------- Plattform & Installation ----------
 
 const isIOS = () =>
@@ -217,6 +221,7 @@ async function boot() {
   const params = new URLSearchParams(location.search);
   ctx.dev = params.has('dev') || sessionStorage.getItem('wbi-dev') === '1';
   if (ctx.dev) sessionStorage.setItem('wbi-dev', '1');
+  emotes = createEmotes(api, { dev: ctx.dev });
   const hashCode = new URLSearchParams(location.hash.slice(1)).get('code');
   if (hashCode) ctx.joinDraft.code = hashCode;
 
@@ -443,9 +448,12 @@ function render() {
   updateTimers();
   updateNetbar();
   GAMES.forEach((g) => g.afterRender && g.afterRender(api));
+  if (emotes) emotes.sync();
 }
 
 function topbar({ tape = null, back = null, title = null } = {}) {
+  const menu = `<button class="icon-btn" data-action="menu" aria-label="Menü öffnen">${ICON.menu}</button>`;
+  const right = emotes && emotes.size ? `<div class="topbar-right">${emotes.buttonHTML()}${menu}</div>` : menu;
   let left;
   if (back) {
     left = `<div class="row"><button class="icon-btn" data-action="${esc(back)}" aria-label="Zurück">${ICON.back}</button>${
@@ -453,7 +461,7 @@ function topbar({ tape = null, back = null, title = null } = {}) {
     }</div>`;
   } else if (tape !== null) left = `<div class="tape" title="${esc(tape)}">${esc(tape)}</div>`;
   else left = `<div class="brand">${APP_NAME}</div>`;
-  return `<header class="topbar">${left}<button class="icon-btn" data-action="menu" aria-label="Menü öffnen">${ICON.menu}</button></header>`;
+  return `<header class="topbar">${left}${right}</header>`;
 }
 
 function logoNote(small = false) {
@@ -956,6 +964,7 @@ const platformActions = {
     render();
   },
   menu: () => openMenu(),
+  emotes: () => emotes && emotes.toggle(),
   invite: () => invite(),
   'suggest-code': () => {
     const input = document.querySelector('form[data-form="setup"] input[name="code"]');

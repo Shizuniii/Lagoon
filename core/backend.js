@@ -230,12 +230,20 @@ export class Backend {
     await remove(ref(this.db, `inputs/${roomId}`)).catch(() => {});
     await remove(ref(this.db, `secrets/${roomId}`)).catch(() => {});
     await remove(ref(this.db, `media/${roomId}`)).catch(() => {});
+    await remove(ref(this.db, `reactions/${roomId}`)).catch(() => {});
   }
 
   // ---------- Eingaben (Quiz: Buzzer, Antworten, Auswahl) ----------
 
   sendInput(roomId, kind, data) {
     return set(ref(this.db, `inputs/${roomId}/${this.uid}/${kind}`), { ...strip(data), at: serverTimestamp() });
+  }
+
+  // ---------- Emotes ----------
+
+  /** Emote in den Raum schicken (pro Person nur das letzte; die Regeln bremsen auf eins alle 2 s). */
+  sendReaction(roomId, id) {
+    return set(ref(this.db, `reactions/${roomId}/${this.uid}`), { e: id, at: serverTimestamp() });
   }
 
   // ---------- Geheime Zettel (Wer bin ich) ----------

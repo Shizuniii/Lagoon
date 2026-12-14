@@ -385,6 +385,10 @@ function questionMeta(st, { b, c, r, question, defaultMode = 'turn' }) {
     nopts: type === 'choice' ? list(question.options).filter((o) => String(o || '').trim()).length : 0,
     mkind: (question.media && question.media.kind) || null,
     nhints: hintList(question).length,
+    // Hinweise als Kacheln: Form und Größe der Plätze sind schon vor dem Aufdecken zu sehen
+    ...(question.hintView === 'grid' && hintList(question).length
+      ? { hintGrid: { layout: question.hintLayout || null, spans: hintList(question).map((h) => h.span || '') } }
+      : {}),
     picker: st.turn || null,
   };
 }
@@ -604,7 +608,28 @@ export const sitsOut = (st, uid) => !!fxOf(st, 'skip')[uid];
 
 export function eligibleForBuzz(st) {
   const tried = (st.q && st.q.tried) || {};
-  return list(st.order).filter((u) => !tried[u] && !sitsOut(st, u));
+  const blocked = (st.q && st.q.blocked) || {};
+  return list(st.order).filter((u) => !tried[u] && !blocked[u] && !sitsOut(st, u));
+}
+
+/**
+ * Host: Buzzer für eine Person wieder freigeben (auch wer bei der Frage schon geantwortet hat)
+ * oder sperren. Gilt bis zum Ende der Frage. Bereits vergebene Punkte bleiben.
+ */
+export function setBuzzAllowed(st, uid, allowed) {
+  const q = st.q;
+  if (!q || q.stage === 'closed' || q.stage === 'joker' || !list(st.order).includes(uid)) return st;
+  const tried = { ...(q.tried || {}) };
+  const blocked = { ...(q.blocked || {}) };
+  if (allowed) {
+    if (!tried[uid] && !blocked[uid]) return st;
+    delete tried[uid];
+    delete blocked[uid];
+  } else {
+    if (blocked[uid]) return st;
+    blocked[uid] = true;
+  }
+  return bump({ ...st, q: { ...q, tried, blocked } });
 }
 
 export function openBuzzer(st, { now, delay = 1500, window = 600 }) {

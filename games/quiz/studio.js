@@ -8,7 +8,11 @@ import {
   blankQuestion, blankBoard, questionIssues, normalizeMedia, cleanupFiles, LIMITS,
   blankDuels, blankDuelList, blankDuelQuestion,
 } from './library.js';
-import { prepareFile, putFile, previewHTML, parseTime, fmtTime, fmtSize, linkKind, youtubeStart, isHttps, KIND_LABEL } from './media.js';
+import {
+  prepareFile, putFile, previewHTML, parseTime, fmtTime, fmtSize, linkKind, youtubeStart, isHttps, KIND_LABEL,
+  SHAPES, SPANS, LABELS, GALLERY_MAX, normalizeLayout, gridHTML, mediaHTML, localUrl, watchGridImages,
+} from './media.js';
+import { cropImage } from './crop.js';
 
 const ID = 'quiz';
 export const E = { quizId: null, board: 0, saveTimer: null, savedTimer: null, pending: null };
@@ -126,7 +130,7 @@ function cellHTML(q, ci, r) {
   const text = String(q.question || '').trim();
   const filled = Q.isFilled(q);
   const issues = questionIssues(q);
-  const mediaIcon = q.media ? ICON[q.media.kind === 'youtube' ? 'video' : q.media.kind] || '' : '';
+  const mediaIcon = q.media ? ICON[q.media.kind === 'youtube' ? 'video' : q.media.kind === 'gallery' ? 'image' : q.media.kind] || '' : '';
   const badges = [
     q.type === 'choice' ? `<span class="ebadge">A–${'ABCDEF'[Math.max(1, Math.min(6, (q.options || []).filter((o) => String(o || '').trim()).length)) - 1]}</span>` : '',
     q.type === 'estimate' ? '<span class="ebadge">Schätzen</span>' : '',
@@ -309,10 +313,12 @@ function finalize(D) {
     q.accept = (Array.isArray(q.accept) ? q.accept : String(q.accept || '').split(',')).map((a) => String(a).trim()).filter(Boolean).slice(0, 10);
   }
   q.hints = (Array.isArray(q.hints) ? q.hints : [])
-    .map((h) => ({ text: String((h && h.text) || '').trim().slice(0, 300), media: (h && h.media) || null }))
+    .map((h) => ({ text: String((h && h.text) || '').trim().slice(0, 300), media: (h && h.media) || null, ...(h && h.span && h.span !== 'normal' ? { span: h.span } : {}) }))
     .filter((h) => h.text || h.media)
     .slice(0, LIMITS.hints);
   q.hintCost = Math.max(0, Math.min(LIMITS.value, Math.round(Number(q.hintCost) || 0)));
+  q.hintView = q.hintView === 'grid' && q.hints.length ? 'grid' : 'list';
+  q.hintLayout = normalizeLayout(q.hintLayout, { shape: 'landscape' });
   q.team = Q.isTeamKind(q.team) || q.team === 'off' ? q.team : '';
   q.prize = Q.PRIZE_TYPES.includes(q.prize) ? q.prize : '';
   q.tiers = q.type === 'estimate' && q.scoring === 'tiers' ? Q.normalizeTiers(q.tiers) : null;
@@ -329,8 +335,75 @@ function hintLadder(D) {
   return Array.from({ length: n + 1 }, (_, k) => Math.max(0, value - k * step)).join(' → ');
 }
 
+/** Auswahl der Kachelgröße. */
+function spanSelect(attr, value, label) {
+  return `<select ${attr} aria-label="${esc(label)}">${Object.entries(SPANS)
+    .map(([k, l]) => `<option value="${k}" ${(value || 'normal') === k ? 'selected' : ''}>${esc(l)}</option>`)
+    .join('')}</select>`;
+}
+
+/** Einstellungen für ein Raster: Kachelform, Spalten, wie das Bild in die Kachel kommt, Nummern. */
+function layoutFieldsHTML(layout, attr, n) {
+  const L = normalizeLayout(layout);
+  const fixed = !!SHAPES[L.shape].ar;
+  const opt = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
+  return `<div class="qform-row gal-layout">
+    <label class="field small"><span>Kachelform</span><select ${attr}="shape">${Object.entries(SHAPES).map(([k, s]) => opt(k, s.label, L.shape)).join('')}</select></label>
+    <label class="field small"><span>Nebeneinander</span><select ${attr}="cols">${opt(0, `Automatisch (${Math.min(n, 4) || 1})`, L.cols)}${[1, 2, 3, 4, 5, 6].map((c) => opt(c, String(c), L.cols)).join('')}</select></label>
+    ${fixed ? `<label class="field small"><span>Bild in der Kachel</span><select ${attr}="fit">${opt('cover', 'Ausfüllen', L.fit)}${opt('contain', 'Ganz zeigen', L.fit)}</select></label>` : ''}
+    <label class="field small"><span>Nummern</span><select ${attr}="labels">${Object.entries(LABELS).map(([k, l]) => opt(k, l, L.labels)).join('')}</select></label>
+  </div>
+  <p class="hint">${
+    fixed
+      ? 'Alle Kacheln haben dieselbe Form. „Ausfüllen“ schneidet überstehende Ränder ab, „Ganz zeigen“ lässt Platz frei. Mit „Zuschneiden“ legst du selbst fest, welcher Teil zu sehen ist; die Größe pro Kachel macht einzelne Bilder doppelt so breit, hoch oder groß.'
+      : 'Originalformat: Jedes Bild behält seine Form, die Bilder einer Reihe werden gleich hoch und füllen die Breite.'
+  } Auf dem Handy stehen höchstens zwei nebeneinander.</p>`;
+}
+
+/** Seitenverhältnis einer Kachel (für „Wie Kachel“ beim Zuschneiden), 0 = keins. */
+function tileRatio(layout, span) {
+  const ar = SHAPES[normalizeLayout(layout).shape].ar;
+  if (!ar) return 0;
+  return span === 'wide' ? ar * 2 : span === 'tall' ? ar / 2 : ar;
+}
+
+/** Mehrere Bilder: Einstellungen, Liste zum Sortieren und Anpassen, Vorschau. */
+function galleryPartHTML(m, part) {
+  const L = normalizeLayout(m.layout);
+  const fixed = !!SHAPES[L.shape].ar;
+  const items = m.items || [];
+  const rows = items
+    .map(
+      (it, i) => `<li class="gal-item">
+      <img class="gal-thumb" data-thumb="${esc(it.file || '')}" ${it.src ? `src="${esc(it.src)}"` : ''} alt="">
+      <div class="gal-fields">
+        <span class="field-label">Bild ${i + 1}${it.crop ? ' <span class="muted">· zugeschnitten</span>' : ''}</span>
+        <input class="input" data-gcap="${i}" data-part="${part}" maxlength="80" value="${esc(it.caption || '')}" placeholder="Unterschrift (wenn du willst)" aria-label="Unterschrift von Bild ${i + 1}">
+        ${fixed ? spanSelect(`class="input" data-gspan="${i}" data-part="${part}"`, it.span, `Größe von Bild ${i + 1}`) : ''}
+      </div>
+      <div class="gal-btns">
+        <button type="button" class="icon-btn small" data-sa="gal-move" data-part="${part}" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Bild ${i + 1} nach vorn">${ICON.up}</button>
+        <button type="button" class="icon-btn small" data-sa="gal-move" data-part="${part}" data-i="${i}" data-d="1" ${i < items.length - 1 ? '' : 'disabled'} aria-label="Bild ${i + 1} nach hinten">${ICON.down}</button>
+        ${it.file ? `<button type="button" class="btn small ghost" data-sa="crop" data-part="${part}" data-i="${i}">Zuschneiden</button>` : ''}
+        <button type="button" class="icon-btn small" data-sa="gal-del" data-part="${part}" data-i="${i}" aria-label="Bild ${i + 1} entfernen">${ICON.trash}</button>
+      </div></li>`
+    )
+    .join('');
+  return `<div class="media-edit gal-edit">
+    <div class="media-preview" data-preview="${part}"><p class="hint">Vorschau lädt …</p></div>
+    ${layoutFieldsHTML(L, `data-part="${part}" data-gl`, items.length)}
+    <ol class="gal-items">${rows}</ol>
+    <div class="row-wrap">
+      ${items.length < GALLERY_MAX ? `<button type="button" class="btn secondary" data-sa="gal-add" data-part="${part}">${ICON.plus} Bilder hinzufügen</button>` : ''}
+      <span class="muted small">${items.length} von ${GALLERY_MAX}</span>
+      <button type="button" class="btn ghost danger" data-sa="media-del" data-part="${part}">${ICON.trash} Alle entfernen</button>
+    </div></div>`;
+}
+
 function hintsPartHTML(D) {
   const hints = D.hints || [];
+  const grid = D.hintView === 'grid';
+  const fixed = !!SHAPES[normalizeLayout(D.hintLayout).shape].ar;
   const list = hints
     .map(
       (h, i) => `<li class="hint-edit-item">
@@ -338,11 +411,29 @@ function hintsPartHTML(D) {
           <button type="button" class="icon-btn small" data-sa="hint-up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Hinweis ${i + 1} nach oben">${ICON.up}</button>
           <button type="button" class="icon-btn small" data-sa="hint-del" data-i="${i}" aria-label="Hinweis ${i + 1} entfernen">${ICON.trash}</button></div>
         <textarea name="hint${i}" rows="2" maxlength="300" aria-label="Text von Hinweis ${i + 1}" placeholder="z. B. Sie wirkt auf Champions, Vasallen und Türme.">${esc(h.text || '')}</textarea>
+        ${grid && fixed ? `<label class="field small"><span>Größe der Kachel</span>${spanSelect(`data-hspan="${i}"`, h.span, `Größe von Hinweis ${i + 1}`)}</label>` : ''}
         <details class="hint-media"${h.media ? ' open' : ''}><summary>Bild, Video oder Ton zum Hinweis</summary><div class="stack-tight" data-part="hint${i}"></div></details>
       </li>`
     )
     .join('');
+  const view = hints.length
+    ? `<div class="stack-tight"><span class="field-label">So erscheinen die Hinweise</span>
+        <div class="segmented" role="radiogroup" aria-label="Ansicht der Hinweise">${[
+          ['list', 'Untereinander'],
+          ['grid', 'Als Kacheln'],
+        ]
+          .map(([v, l]) => `<button type="button" class="seg${(D.hintView || 'list') === v ? ' on' : ''}" data-sa="hint-view" data-v="${v}" aria-pressed="${(D.hintView || 'list') === v}">${l}</button>`)
+          .join('')}</div>
+        ${
+          grid
+            ? `<p class="hint">Alle sehen von Anfang an die verdeckten Kacheln. Jedes Aufdecken öffnet die nächste – mit Bild (der Text steht darunter) oder nur mit Text.</p>
+          ${layoutFieldsHTML(D.hintLayout, 'data-hl', D.hints.length)}
+          <div class="media-preview" data-hint-preview><p class="hint">Vorschau lädt …</p></div>`
+            : ''
+        }</div>`
+    : '';
   return `<p class="hint">Die Frage selbst ist die erste Stufe und bringt die vollen Punkte. Im Spiel deckst du jeden Hinweis selbst auf, dann sinkt der Wert für alle sichtbar.</p>
+    ${view}
     ${list ? `<ol class="hint-edit">${list}</ol>` : ''}
     ${hints.length < LIMITS.hints ? `<div class="row-wrap"><button type="button" class="btn ghost" data-sa="hint-add">${ICON.plus} Hinweis</button></div>` : ''}
     ${
@@ -430,8 +521,10 @@ function answerPartHTML(D) {
 }
 
 function mediaPartHTML(m, part) {
+  if (m && m.kind === 'gallery') return galleryPartHTML(m, part);
   if (!m) {
     return `<div class="row-wrap"><button type="button" class="btn secondary" data-sa="pick-file" data-part="${part}">${ICON.image} Datei wählen</button>
+        ${part === 'media' ? `<button type="button" class="btn secondary" data-sa="gal-add" data-part="${part}">${ICON.image} Mehrere Bilder</button>` : ''}
         <button type="button" class="btn ghost" data-sa="show-link" data-part="${part}">Link einfügen</button></div>
       <div class="link-box" data-linkbox="${part}" hidden><label class="field"><span>Link: YouTube oder direkte Adresse zu Bild, Video oder Ton</span>
         <input data-link="${part}" inputmode="url" placeholder="https://…"></label></div>
@@ -458,7 +551,11 @@ function mediaPartHTML(m, part) {
         ${part === 'media' ? `<label class="check-row"><input type="checkbox" data-autoplay ${m.autoplay !== false ? 'checked' : ''}> Abspielen, sobald alle bereit sind</label>` : ''}`
           : ''
       }
-      <div class="row-wrap"><button type="button" class="btn ghost danger" data-sa="media-del" data-part="${part}">${ICON.trash} Entfernen</button></div>
+      ${m.kind === 'image' && m.crop ? '<p class="hint">Zugeschnitten – im Spiel ist nur der Ausschnitt zu sehen.</p>' : ''}
+      <div class="row-wrap">
+        ${m.kind === 'image' && m.file ? `<button type="button" class="btn secondary" data-sa="crop" data-part="${part}">Zuschneiden</button>` : ''}
+        ${m.kind === 'image' && part === 'media' ? `<button type="button" class="btn ghost" data-sa="gal-add" data-part="${part}">${ICON.plus} Weitere Bilder (Raster)</button>` : ''}
+        <button type="button" class="btn ghost danger" data-sa="media-del" data-part="${part}">${ICON.trash} Entfernen</button></div>
     </div>`;
 }
 
@@ -522,6 +619,7 @@ function openQuestionEditor(api, c, r) {
       </div>
       <p class="hint">Wird beim Schließen automatisch gespeichert. Strg + Enter springt zur nächsten Frage.</p>
       <input type="file" hidden data-file accept="image/*,audio/*,video/*">
+      <input type="file" hidden data-files accept="image/*" multiple>
     </form>`,
     onAction(action, btn, sh) {
       collect();
@@ -578,6 +676,32 @@ function openQuestionEditor(api, c, r) {
       if (action === 'media-del') {
         setMediaOf(btn.dataset.part, null);
         renderMedia(btn.dataset.part);
+      }
+      if (action === 'gal-add') {
+        const input = sh.el.querySelector('[data-files]');
+        input.dataset.part = btn.dataset.part;
+        input.click();
+      }
+      if (action === 'gal-move' || action === 'gal-del') {
+        collect();
+        const m = mediaOf(btn.dataset.part);
+        if (!m || m.kind !== 'gallery') return;
+        const i = Number(btn.dataset.i);
+        const items = [...m.items];
+        if (action === 'gal-del') items.splice(i, 1);
+        else {
+          const j = i + Number(btn.dataset.d);
+          if (j < 0 || j >= items.length) return;
+          [items[i], items[j]] = [items[j], items[i]];
+        }
+        setMediaOf(btn.dataset.part, items.length ? { ...m, items } : null);
+        renderMedia(btn.dataset.part);
+      }
+      if (action === 'crop') cropPart(btn.dataset.part, btn.dataset.i);
+      if (action === 'hint-view') {
+        collect();
+        D.hintView = btn.dataset.v === 'grid' ? 'grid' : 'list';
+        renderHints();
       }
       if (action === 'hint-add' && D.hints.length < LIMITS.hints) {
         D.hints.push({ text: '', media: null });
@@ -699,6 +823,13 @@ function openQuestionEditor(api, c, r) {
     ['media', 'solmedia', ...D.hints.map((_, i) => `hint${i}`)].forEach((part) => {
       const m = mediaOf(part);
       if (!m) return;
+      if (m.kind === 'gallery') {
+        form.querySelectorAll(`[data-gcap][data-part="${part}"]`).forEach((inp) => {
+          const it = m.items[Number(inp.dataset.gcap)];
+          if (it) it.caption = inp.value.trim().slice(0, 80);
+        });
+        return;
+      }
       const s = form.querySelector(`[data-mt="start"][data-part="${part}"]`);
       const e = form.querySelector(`[data-mt="end"][data-part="${part}"]`);
       if (s) {
@@ -782,6 +913,7 @@ function openQuestionEditor(api, c, r) {
     const box = sheet.el.querySelector('[data-part="hints"]');
     box.innerHTML = hintsPartHTML(D);
     D.hints.forEach((h, i) => renderMedia(`hint${i}`));
+    renderHintPreview();
   }
 
   async function renderMedia(part) {
@@ -791,8 +923,87 @@ function openQuestionEditor(api, c, r) {
     if (m) {
       const html = await previewHTML(m);
       const pv = sheet.el.querySelector(`[data-preview="${part}"]`);
-      if (pv) pv.innerHTML = html || '<p class="hint">Keine Vorschau möglich.</p>';
+      if (!pv || mediaOf(part) !== m) return; // inzwischen geändert
+      pv.innerHTML = html || '<p class="hint">Keine Vorschau möglich.</p>';
+      if (m.kind === 'gallery') {
+        // Bilder ohne bekannte Größe: Größe nachtragen (für das Originalformat im Spiel)
+        watchGridImages(pv, (i, w, h) => {
+          const it = m.items[i];
+          if (it && !(it.w > 0 && it.h > 0)) Object.assign(it, { w, h });
+        });
+        loadThumbs(box);
+      } else if (m.kind === 'image' && !(m.w > 0 && m.h > 0)) {
+        const img = pv.querySelector('img');
+        const note = () => img.naturalWidth && mediaOf(part) === m && Object.assign(m, { w: img.naturalWidth, h: img.naturalHeight });
+        if (img && img.complete) note();
+        else if (img) img.addEventListener('load', note, { once: true });
+      }
+      if (/^hint\d+$/.test(part)) renderHintPreview();
     }
+  }
+
+  /** Kleine Bilder in der Liste zum Sortieren. */
+  async function loadThumbs(box) {
+    for (const img of box.querySelectorAll('img[data-thumb]')) {
+      if (img.getAttribute('src') || !img.dataset.thumb) continue;
+      const url = await localUrl(img.dataset.thumb);
+      if (url && img.isConnected) img.src = url;
+    }
+  }
+
+  /** Vorschau der Hinweis-Kacheln: alle aufgedeckt, wie am Ende im Spiel. */
+  let hintPreviewRun = 0;
+  async function renderHintPreview() {
+    const pv = sheet.el.querySelector('[data-hint-preview]');
+    if (!pv || D.hintView !== 'grid') return;
+    const run = ++hintPreviewRun;
+    collect();
+    const cells = await Promise.all(
+      D.hints.map(async (h, i) => {
+        const m = h.media;
+        const span = h.span || '';
+        if (!m) return { html: `<div class="gtext"><p>${esc(h.text || `Hinweis ${i + 1}`)}</p></div>`, span };
+        const src = m.file ? await localUrl(m.file) : m.src;
+        if (!src) return { html: '<div class="gtext"><p>Datei fehlt auf diesem Gerät</p></div>', span };
+        return {
+          html: mediaHTML({ ...m, src, file: null }, { key: `hp${i}`, native: true, label: `zu Hinweis ${i + 1}` }),
+          caption: h.text,
+          span,
+          ar: m.w > 0 && m.h > 0 ? m.w / m.h : 0,
+        };
+      })
+    );
+    if (run !== hintPreviewRun || !pv.isConnected) return;
+    pv.innerHTML = gridHTML(cells, D.hintLayout, { key: 'hint-preview', cls: ' qhint-grid' });
+    watchGridImages(pv, (i, w, hgt) => {
+      const m = D.hints[i] && D.hints[i].media;
+      if (m && m.kind === 'image' && !(m.w > 0 && m.h > 0)) Object.assign(m, { w, h: hgt });
+    });
+  }
+
+  /** Bild zuschneiden: einzelnes Bild eines Bereichs oder Bild i im Raster. */
+  async function cropPart(part, idx) {
+    collect();
+    const m = mediaOf(part);
+    if (!m) return;
+    const hint = /^hint(\d+)$/.exec(part);
+    const it = m.kind === 'gallery' ? m.items[Number(idx)] : m;
+    if (!it) return;
+    const tile =
+      m.kind === 'gallery'
+        ? tileRatio(m.layout, it.span)
+        : hint && D.hintView === 'grid'
+          ? tileRatio(D.hintLayout, (D.hints[Number(hint[1])] || {}).span)
+          : 0;
+    const res = await cropImage(it, { tile });
+    if (!res || !sheet.el.isConnected) return;
+    const now = mediaOf(part);
+    if (m.kind === 'gallery') {
+      if (now !== m || m.items[Number(idx)] !== it) return;
+      m.items[Number(idx)] = res;
+    } else if (now === m) setMediaOf(part, res);
+    else return;
+    renderMedia(part);
   }
 
   form.addEventListener('change', (e) => {
@@ -810,6 +1021,74 @@ function openQuestionEditor(api, c, r) {
       if (!kind) toast('Stell unten ein, ob der Link ein Bild, Video oder Ton ist.');
     }
     if (t.dataset.kind) collect();
+    if (t.dataset.gl || t.dataset.gspan != null) {
+      collect();
+      const m = mediaOf(t.dataset.part);
+      if (!m || m.kind !== 'gallery') return;
+      if (t.dataset.gl) m.layout = normalizeLayout({ ...m.layout, [t.dataset.gl]: t.value });
+      else if (m.items[Number(t.dataset.gspan)]) m.items[Number(t.dataset.gspan)].span = t.value === 'normal' ? '' : t.value;
+      renderMedia(t.dataset.part);
+    }
+    if (t.dataset.gcap != null) {
+      collect();
+      const pv = sheet.el.querySelector(`[data-preview="${t.dataset.part}"]`);
+      const m = mediaOf(t.dataset.part);
+      if (pv && m && m.kind === 'gallery') previewHTML(m).then((html) => {
+        if (mediaOf(t.dataset.part) !== m || !pv.isConnected) return;
+        pv.innerHTML = html;
+        watchGridImages(pv);
+      });
+    }
+    if (t.dataset.hl) {
+      collect();
+      D.hintLayout = normalizeLayout({ ...D.hintLayout, [t.dataset.hl]: t.value }, { shape: 'landscape' });
+      renderHints();
+    }
+    if (t.dataset.hspan != null) {
+      collect();
+      const h = D.hints[Number(t.dataset.hspan)];
+      if (h) h.span = t.value === 'normal' ? '' : t.value;
+      renderHintPreview();
+    }
+  });
+
+  form.querySelector('[data-files]').addEventListener('change', async (e) => {
+    const input = e.target;
+    const files = [...(input.files || [])];
+    const part = input.dataset.part || 'media';
+    input.value = '';
+    if (!files.length) return;
+    collect();
+    const had = mediaOf(part);
+    const before = had ? (had.kind === 'gallery' ? had.items.length : had.kind === 'image' ? 1 : 0) : 0;
+    const room = GALLERY_MAX - before;
+    if (files.length > room) toast(`Höchstens ${GALLERY_MAX} Bilder pro Frage – ${files.length - room} ${files.length - room === 1 ? 'bleibt' : 'bleiben'} weg.`);
+    const box = sheet.el.querySelector(`[data-part="${part}"]`);
+    box.innerHTML = '<p class="hint">Bilder werden vorbereitet …</p>';
+    const added = [];
+    let skipped = 0;
+    for (const file of files.slice(0, Math.max(0, room))) {
+      try {
+        const p = await prepareFile(file);
+        if (p.kind !== 'image') {
+          skipped += 1;
+          continue;
+        }
+        const rec = await putFile({ blob: p.blob, name: p.name, mime: p.mime });
+        added.push({ kind: 'image', src: '', file: rec.id, name: rec.name, size: rec.size, start: 0, end: 0, autoplay: true, ...(p.w > 0 && p.h > 0 ? { w: p.w, h: p.h } : {}) });
+      } catch (err) {
+        skipped += 1;
+        toast(err.message || 'Ein Bild konnte nicht gespeichert werden.');
+      }
+    }
+    if (skipped) toast(`${skipped} ${skipped === 1 ? 'Datei ist kein Bild und bleibt' : 'Dateien sind keine Bilder und bleiben'} weg.`);
+    // Stand jetzt (nicht von vorher): erst danach die neuen Bilder anhängen
+    const now = mediaOf(part);
+    const base = now ? (now.kind === 'gallery' ? now.items : now.kind === 'image' ? [now] : null) : [];
+    if (base && added.length) {
+      setMediaOf(part, { kind: 'gallery', items: [...base, ...added].slice(0, GALLERY_MAX), layout: now && now.kind === 'gallery' ? now.layout : normalizeLayout(null) });
+    }
+    renderMedia(part);
   });
 
   form.querySelector('[data-file]').addEventListener('change', async (e) => {
@@ -825,6 +1104,7 @@ function openQuestionEditor(api, c, r) {
       const rec = await putFile({ blob: prepared.blob, name: prepared.name, mime: prepared.mime });
       collect();
       const m = { kind: prepared.kind, src: '', file: rec.id, name: rec.name, size: rec.size, start: 0, end: 0, autoplay: true };
+      if (prepared.kind === 'image' && prepared.w > 0 && prepared.h > 0) Object.assign(m, { w: prepared.w, h: prepared.h });
       setMediaOf(part, m);
     } catch (err) {
       toast(err.message || 'Die Datei konnte nicht gespeichert werden.');
