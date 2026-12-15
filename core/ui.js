@@ -365,51 +365,101 @@ export function applyAudioPrefs(instant = false) {
 }
 
 // ---------- Effekte ----------
-// Jeder Moment hat die bisherige Fassung („now“) und drei neue Varianten zum Ausprobieren.
-// Gewählt wird später in FX_CHOICE – bis dahin klingt alles wie bisher.
+// Jeder Moment hat seinen eigenen Klang (Marimba, Gong, Buzzer, Bläser, Posaune, Zauber),
+// damit man sie auseinanderhalten kann. „now“ ist der Ton, der im Spiel läuft; A, B und C
+// sind Vorschläge zum Probehören im Fenster „Musik & Töne“.
 
-const NOTE = { G3: 196, D3: 146.83, A3: 220, C4: 261.63, E4: 329.63, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, B5: 987.77, C6: 1046.5, D6: 1174.66 };
+const NOTE = { G3: 196, A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, B5: 987.77, E6: 1318.51 };
 
 function synth(b) {
   const ctx = b.ctx;
   const t0 = ctx.currentTime + 0.005;
-  const out = (lp) => {
-    if (!lp) return b.fx;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = lp;
-    f.connect(b.fx);
-    return f;
+  const at0 = (at) => t0 + at;
+  /** Kleiner Raumhall (einmal je Ausgang gebaut) – macht die Töne voller. */
+  const room = () => {
+    if (!b.room) {
+      const len = Math.floor(ctx.sampleRate * 0.9);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      }
+      const conv = ctx.createConvolver();
+      conv.buffer = ir;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3000;
+      const g = ctx.createGain();
+      g.gain.value = 0.22;
+      conv.connect(lp).connect(g).connect(b.fx);
+      b.room = conv;
+    }
+    return b.room;
+  };
+  /** Ausgang für einen Klang: optional Tiefpass und etwas Hall. */
+  const dest = ({ lp = null, wet = 0 } = {}) => {
+    const g = ctx.createGain();
+    let last = g;
+    if (lp) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = lp;
+      g.connect(f);
+      last = f;
+    }
+    last.connect(b.fx);
+    if (wet) {
+      const w = ctx.createGain();
+      w.gain.value = wet;
+      last.connect(w).connect(room());
+    }
+    return g;
   };
   const env = (g, at, len, vol, attack) => {
-    g.gain.setValueAtTime(0.0001, t0 + at);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + at + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+    g.gain.setValueAtTime(0.0001, at0(at));
+    g.gain.exponentialRampToValueAtTime(vol, at0(at) + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
+  };
+  const osc = (type, f, at, len, out, detune = 0) => {
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f, at0(at));
+    o.detune.value = detune;
+    o.connect(out);
+    o.start(at0(at));
+    o.stop(at0(at) + len + 0.05);
+    return o;
+  };
+  const vibrato = (o, at, len, f, depth = 0.012, rate = 5.5) => {
+    const lfo = ctx.createOscillator();
+    const amt = ctx.createGain();
+    lfo.frequency.value = rate;
+    amt.gain.setValueAtTime(0, at0(at));
+    amt.gain.linearRampToValueAtTime(f * depth, at0(at) + Math.min(0.25, len / 2));
+    lfo.connect(amt).connect(o.frequency);
+    lfo.start(at0(at));
+    lfo.stop(at0(at) + len + 0.05);
   };
   const S = {
-    tone(f, at, len, { type = 'sine', vol = 0.2, attack = 0.006, to = null, glide = null, lp = null } = {}) {
-      const o = ctx.createOscillator();
+    tone(f, at, len, { type = 'sine', vol = 0.2, attack = 0.006, to = null, glide = null, lp = null, wet = 0 } = {}) {
       const g = ctx.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(f, t0 + at);
-      if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + at + (glide || len));
       env(g, at, len, vol, attack);
-      o.connect(g).connect(out(lp));
-      o.start(t0 + at);
-      o.stop(t0 + at + len + 0.05);
+      g.connect(dest({ lp, wet }));
+      const o = osc(type, f, at, len, g);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, at0(at) + (glide || len));
     },
     /** Holz/Marimba: Grundton plus kurzer vierfacher Oberton. */
-    mallet(f, at, len = 0.45, vol = 0.22) {
-      S.tone(f, at, len, { vol });
+    mallet(f, at, len = 0.45, vol = 0.22, wet = 0) {
+      S.tone(f, at, len, { vol, wet });
       S.tone(f * 3.9, at, Math.min(0.08, len), { vol: vol * 0.18 });
     },
-    /** Glocke: unharmonische Teiltöne, klingt lange aus. */
-    bell(f, at, len = 1, vol = 0.12) {
-      S.tone(f, at, len, { vol, attack: 0.004 });
-      S.tone(f * 2.76, at, len * 0.45, { vol: vol * 0.25, attack: 0.004 });
-      S.tone(f * 5.4, at, len * 0.18, { vol: vol * 0.08, attack: 0.004 });
+    /** Glocke/Gong: unharmonische Teiltöne, klingt lange aus. */
+    bell(f, at, len = 1, vol = 0.12, wet = 0.3) {
+      S.tone(f, at, len, { vol, attack: 0.003, wet });
+      S.tone(f * 2.76, at, len * 0.45, { vol: vol * 0.3, attack: 0.003, wet });
+      S.tone(f * 5.4, at, len * 0.15, { vol: vol * 0.08, attack: 0.003 });
     },
-    noise(at, len, { f = 1200, to = null, q = 0.9, vol = 0.08, type = 'bandpass' } = {}) {
+    noise(at, len, { f = 1200, to = null, q = 0.9, vol = 0.08, type = 'bandpass', wet = 0 } = {}) {
       const n = Math.max(1, Math.floor(ctx.sampleRate * (len + 0.05)));
       const buf = ctx.createBuffer(1, n, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -419,89 +469,170 @@ function synth(b) {
       const flt = ctx.createBiquadFilter();
       flt.type = type;
       flt.Q.value = q;
-      flt.frequency.setValueAtTime(f, t0 + at);
-      if (to) flt.frequency.exponentialRampToValueAtTime(to, t0 + at + len);
+      flt.frequency.setValueAtTime(f, at0(at));
+      if (to) flt.frequency.exponentialRampToValueAtTime(to, at0(at) + len);
       const g = ctx.createGain();
-      env(g, at, len, vol, Math.min(0.03, len / 3));
-      src.connect(flt).connect(g).connect(b.fx);
-      src.start(t0 + at);
-      src.stop(t0 + at + len + 0.05);
+      env(g, at, len, vol, Math.min(0.01, len / 3));
+      src.connect(flt).connect(g).connect(dest({ wet }));
+      src.start(at0(at));
+      src.stop(at0(at) + len + 0.05);
+    },
+    /** Bläser: je Ton zwei leicht verstimmte Sägezähne, Filter öffnet sich wie beim Anblasen. */
+    brass(freqs, at, len, vol = 0.05) {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at0(at));
+      g.gain.exponentialRampToValueAtTime(vol, at0(at) + 0.03);
+      g.gain.setValueAtTime(vol, at0(at) + len * 0.6);
+      g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.Q.value = 1.5;
+      flt.frequency.setValueAtTime(300, at0(at));
+      flt.frequency.exponentialRampToValueAtTime(2200, at0(at) + 0.06);
+      flt.frequency.exponentialRampToValueAtTime(900, at0(at) + len);
+      flt.connect(g).connect(dest({ wet: 0.35 }));
+      freqs.forEach((f) => [-7, 7].forEach((cents) => osc('sawtooth', f, at, len, flt, cents)));
+    },
+    /** Posaune mit Dämpfer: „wah“ durch den Filter, auf Wunsch mit Vibrato. */
+    trombone(f, at, len, { to = null, vib = false, vol = 0.16 } = {}) {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at0(at));
+      g.gain.exponentialRampToValueAtTime(vol, at0(at) + 0.04);
+      g.gain.setValueAtTime(vol, at0(at) + len * 0.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.Q.value = 4;
+      flt.frequency.setValueAtTime(250, at0(at));
+      flt.frequency.exponentialRampToValueAtTime(1300, at0(at) + Math.min(0.12, len / 2));
+      flt.frequency.exponentialRampToValueAtTime(450, at0(at) + len);
+      flt.connect(g).connect(dest({ wet: 0.25 }));
+      const o = osc('sawtooth', f, at, len, flt);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, at0(at) + len);
+      if (vib) vibrato(o, at, len, f, 0.02, 6);
+    },
+    /** Quiz-Buzzer: zwei Rechtecktöne, gedämpft, mit leichtem Schnarren. */
+    buzzer(f, at, len, vol = 0.12) {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at0(at));
+      g.gain.exponentialRampToValueAtTime(vol, at0(at) + 0.008);
+      g.gain.setValueAtTime(vol, at0(at) + len - 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
+      const trem = ctx.createGain();
+      trem.gain.value = 0.75;
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      lfo.frequency.value = 28;
+      depth.gain.value = 0.25;
+      lfo.connect(depth).connect(trem.gain);
+      lfo.start(at0(at));
+      lfo.stop(at0(at) + len + 0.05);
+      trem.connect(g).connect(dest({ lp: 1500 }));
+      osc('square', f, at, len, trem);
+      osc('square', f * 1.5, at, len, trem, 4);
+    },
+    /** Gezupfte Saite (Karplus-Strong). */
+    pluck(f, at, len = 1.3, vol = 0.3) {
+      const sr = ctx.sampleRate;
+      const n = Math.floor(sr * len);
+      const N = Math.max(2, Math.round(sr / f));
+      const ring = new Float32Array(N);
+      let prev = 0;
+      for (let i = 0; i < N; i++) {
+        prev = prev * 0.6 + (Math.random() * 2 - 1) * 0.4;
+        ring[i] = prev;
+      }
+      const buf = ctx.createBuffer(1, n, sr);
+      const d = buf.getChannelData(0);
+      for (let i = 0, k = 0; i < n; i++) {
+        const next = (k + 1) % N;
+        d[i] = ring[k];
+        ring[k] = 0.996 * 0.5 * (ring[k] + ring[next]);
+        k = next;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = vol;
+      src.connect(g).connect(dest({ lp: 3500, wet: 0.3 }));
+      src.start(at0(at));
     },
   };
   return S;
 }
 
-/** Die bisherigen Töne (einfache Pieptöne). */
+/** Die ursprünglichen Pieptöne (noch für die Momente, für die nichts gewählt ist). */
 const LEGACY = {
-  turn: [[660, 0, 0.4], [880, 0.15, 0.4]],
   open: [[990, 0, 0.18]],
   buzz: [[220, 0, 0.22], [330, 0.02, 0.2]],
   right: [[784, 0, 0.25], [1046, 0.12, 0.35]],
   wrong: [[330, 0, 0.3], [247, 0.16, 0.4]],
 };
 const legacy = (kind) => (s) =>
-  (LEGACY[kind] || LEGACY.turn).forEach(([f, at, len]) =>
+  LEGACY[kind].forEach(([f, at, len]) =>
     s.tone(f, at, len, { type: kind === 'buzz' ? 'square' : 'triangle', vol: kind === 'buzz' ? 0.08 : 0.2, attack: 0.02 })
   );
 
 export const FX = {
   turn: {
     label: 'Du bist dran / du antwortest',
-    now: legacy('turn'),
-    A: (s) => { s.mallet(NOTE.G4, 0); s.mallet(NOTE.C5, 0.11, 0.6); },
-    B: (s) => { s.bell(NOTE.E5, 0, 0.9); s.bell(NOTE.C5, 0.28, 1.1); },
-    C: (s) => { s.mallet(NOTE.C5, 0, 0.3, 0.18); s.mallet(NOTE.E5, 0.07, 0.3, 0.18); s.mallet(NOTE.G5, 0.14, 0.5, 0.18); },
+    // gewählt: Marimba aufwärts
+    now: (s) => { s.mallet(NOTE.C5, 0, 0.3, 0.18); s.mallet(NOTE.E5, 0.07, 0.3, 0.18); s.mallet(NOTE.G5, 0.14, 0.5, 0.18); },
   },
   open: {
     label: 'Buzzer geht auf, Joker-Runde beginnt',
     now: legacy('open'),
-    A: (s) => { s.mallet(NOTE.G5, 0, 0.35, 0.18); s.mallet(NOTE.C5, 0, 0.35, 0.12); },
-    B: (s) => { s.bell(NOTE.G5, 0, 0.7, 0.1); s.bell(NOTE.C5, 0, 0.7, 0.08); },
-    C: (s) => { s.tone(NOTE.E4, 0, 0.14, { to: NOTE.E5, glide: 0.1, vol: 0.16 }); s.tone(NOTE.E5, 0.1, 0.2, { vol: 0.12 }); },
+    A: (s) => { s.bell(NOTE.A3, 0, 1.6, 0.22, 0.35); s.bell(NOTE.E4, 0, 1.1, 0.08, 0.35); }, // Gong
+    B: (s) => [0, 0.11, 0.22].forEach((at) => s.bell(NOTE.E5, at, 0.5, 0.1, 0.2)), // Ringglocke
+    C: (s) => { s.noise(0, 0.22, { f: 250, to: 2500, q: 1.2, vol: 0.16 }); s.tone(160, 0, 0.2, { to: 70, vol: 0.35 }); }, // Wusch
   },
   buzz: {
     label: 'Du hast gebuzzert',
     now: legacy('buzz'),
-    A: (s) => { s.tone(190, 0, 0.18, { to: 95, vol: 0.4 }); s.noise(0, 0.03, { f: 1400, type: 'lowpass', vol: 0.12 }); },
-    B: (s) => { s.tone(520, 0, 0.09, { type: 'triangle', vol: 0.22 }); s.tone(780, 0.005, 0.07, { type: 'triangle', vol: 0.12 }); },
-    C: (s) => { s.tone(147, 0, 0.28, { type: 'sawtooth', vol: 0.14, lp: 900, attack: 0.004 }); s.tone(220, 0, 0.28, { type: 'sawtooth', vol: 0.06, lp: 900, attack: 0.004 }); },
+    A: (s) => s.buzzer(110, 0, 0.35), // Show-Buzzer
+    B: (s) => { s.tone(900, 0, 0.09, { to: 160, glide: 0.08, vol: 0.35, attack: 0.002 }); s.noise(0, 0.01, { f: 1500, type: 'lowpass', vol: 0.1 }); }, // Plopp
+    C: (s) => { // Taster: drücken und loslassen
+      s.noise(0, 0.012, { f: 3000, type: 'highpass', vol: 0.12 });
+      s.tone(130, 0, 0.12, { to: 90, vol: 0.35, attack: 0.002 });
+      s.noise(0.08, 0.01, { f: 2500, type: 'highpass', vol: 0.06 });
+    },
   },
   right: {
     label: 'Deine Antwort war richtig',
     now: legacy('right'),
-    A: (s) => [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6].forEach((f, i) => s.mallet(f, i * 0.07, i === 3 ? 0.7 : 0.35, 0.17)),
-    B: (s) => { s.bell(NOTE.G5, 0, 0.8, 0.11); s.bell(NOTE.C6, 0.13, 1.1, 0.11); },
-    C: (s) => {
-      [NOTE.C5, NOTE.E5, NOTE.G5].forEach((f) => s.tone(f, 0, 0.45, { type: 'triangle', vol: 0.09, lp: 2500 }));
-      s.tone(NOTE.C6, 0.17, 0.7, { type: 'triangle', vol: 0.12, lp: 2500 });
-      s.noise(0.17, 0.4, { f: 3000, to: 6000, vol: 0.02 });
-    },
+    A: (s) => { s.brass([NOTE.C4, NOTE.E4, NOTE.G4], 0, 0.14); s.brass([NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5], 0.16, 0.85); }, // Ta-daa
+    B: (s) => { s.tone(NOTE.B5, 0, 0.08, { type: 'triangle', vol: 0.18, lp: 3500 }); s.tone(NOTE.E6, 0.08, 0.5, { type: 'triangle', vol: 0.18, lp: 3500, wet: 0.2 }); }, // Münze
+    C: (s) => [NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5, NOTE.E5].forEach((f, i) => s.pluck(f, i * 0.025, 1.4, 0.22)), // Gitarre
   },
   wrong: {
     label: 'Deine Antwort war falsch',
     now: legacy('wrong'),
-    A: (s) => { s.tone(NOTE.G3, 0, 0.3, { type: 'triangle', vol: 0.22, lp: 1200 }); s.tone(NOTE.D3, 0.2, 0.55, { type: 'triangle', vol: 0.22, lp: 1200 }); },
-    B: (s) => { s.tone(233, 0, 0.3, { type: 'sawtooth', to: 220, vol: 0.1, lp: 800 }); s.tone(208, 0.3, 0.6, { type: 'sawtooth', to: 185, vol: 0.1, lp: 700 }); },
-    C: (s) => { s.tone(110, 0, 0.32, { to: 70, vol: 0.4 }); s.tone(NOTE.A3, 0, 0.35, { type: 'triangle', vol: 0.06, lp: 1500 }); s.tone(233, 0, 0.35, { type: 'triangle', vol: 0.06, lp: 1500 }); },
+    A: (s) => { [233.08, 220, 207.65].forEach((f, i) => s.trombone(f, i * 0.3, 0.28)); s.trombone(196, 0.9, 0.95, { vib: true }); }, // Trauerposaune
+    B: (s) => { s.trombone(233.08, 0, 0.32); s.trombone(196, 0.34, 0.8, { to: 185, vib: true }); }, // Wah-waah
+    C: (s) => { s.tone(330, 0, 0.55, { type: 'triangle', to: 110, vol: 0.22, lp: 1200 }); s.tone(90, 0.5, 0.25, { to: 60, vol: 0.35 }); }, // Abgestürzt
   },
   joker: {
     label: 'Jemand setzt einen Joker ein',
     now: legacy('open'),
-    A: (s) => { [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.B5].forEach((f, i) => s.tone(f, i * 0.05, 0.35, { vol: 0.09 })); s.bell(NOTE.D6, 0.22, 0.8, 0.06); },
-    B: (s) => { s.noise(0, 0.05, { f: 2500, type: 'highpass', vol: 0.05 }); s.mallet(NOTE.E5, 0.04, 0.3, 0.16); s.mallet(NOTE.A5, 0.11, 0.5, 0.16); },
-    C: (s) => { s.tone(NOTE.C4, 0, 0.42, { to: NOTE.G5, glide: 0.38, vol: 0.12 }); s.bell(NOTE.C5, 0.38, 0.8, 0.08); s.bell(NOTE.G5, 0.38, 0.8, 0.07); },
+    A: (s) => { // Zauber
+      s.tone(NOTE.C4, 0, 0.9, { vol: 0.06, attack: 0.15, wet: 0.4 });
+      s.tone(NOTE.G4, 0, 0.9, { vol: 0.05, attack: 0.15, wet: 0.4 });
+      [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.A5, NOTE.D5, NOTE.G5, NOTE.E5, NOTE.A5, NOTE.C5, NOTE.G5].forEach((f, i) =>
+        s.tone(f, i * 0.035, 0.18, { vol: 0.09 - i * 0.006, wet: 0.5 })
+      );
+    },
+    B: (s) => { s.noise(0, 0.06, { f: 2200, type: 'lowpass', vol: 0.3 }); s.brass([NOTE.G4, NOTE.D5], 0.03, 0.3, 0.06); }, // Karte ausspielen
+    C: (s) => { s.tone(NOTE.C4, 0, 0.42, { to: NOTE.G5, glide: 0.38, vol: 0.12 }); s.bell(NOTE.C5, 0.38, 0.8, 0.08, 0); s.bell(NOTE.G5, 0.38, 0.8, 0.07, 0); }, // Power-up (wie vorher C)
   },
 };
 /** Für Tests: einen Effekt in einen beliebigen Ausgang rendern. */
 export const fxSynth = (b) => synth(b);
-/** Ausgewählte Variante je Moment (bis Shy gewählt hat: die bisherigen Töne). */
-const FX_CHOICE = {};
 
 /** Einen Effekt abspielen – auch zum Probehören einer bestimmten Variante. */
 export function playFx(kind, variant = null) {
   const b = audioBus();
   const set = FX[kind] || FX.turn;
-  const make = set[variant || FX_CHOICE[kind] || 'now'] || set.now;
+  const make = set[variant || 'now'] || set.now;
   if (!b || b.ctx.state !== 'running') return;
   make(synth(b));
 }

@@ -448,7 +448,7 @@ Jeder Moment im Spiel hat eigene Musik (festgelegt in `music/tracks.js`):
 - Beim Wechsel blendet die Musik weich über. Kommt ein Moment wieder (z. B. nach jeder Frage das Board), geht sein Stück dort weiter, wo es aufgehört hat – so hört man nicht ständig denselben Anfang.
 - Hat ein Moment mehrere Stücke, laufen sie gemischt; dasselbe Stück kommt nie zweimal direkt hintereinander, Künstler wechseln sich ab.
 - Spielt eine Frage selbst ein Video oder einen Ton ab, macht die Musik Pause.
-- Unter **Musik und Effekte anhören** lässt sich jedes Stück probehören. Für die Effekte gibt es neben dem jetzigen Ton drei Vorschläge (A, B, C) zum Vergleichen.
+- Unter **Musik und Effekte anhören** lässt sich jedes Stück probehören. Für die Effekte, die noch nicht feststehen, gibt es neben dem jetzigen Ton drei Vorschläge (A, B, C) zum Vergleichen.
 
 Neue Musik: MP3 in `music/` legen und in `music/tracks.js` eintragen (am besten vorher auf gleiche Lautheit bringen, etwa −20 LUFS). Nur Musik nehmen, die man weitergeben darf (z. B. CC0, CC BY, Pixabay-Lizenz), denn das Repository ist öffentlich.
 

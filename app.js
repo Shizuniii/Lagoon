@@ -11,7 +11,7 @@ import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.9.0';
+const VERSION = '2.9.1';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 

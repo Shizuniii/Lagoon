@@ -369,6 +369,7 @@ function listenHTML() {
   const fx = Object.entries(FX)
     .map(
       ([kind, set]) => `<li class="fx-row"><span>${esc(set.label)}</span><div class="fx-btns">${['now', 'A', 'B', 'C']
+        .filter((v) => set[v])
         .map((v) => `<button class="btn ${v === 'now' ? 'ghost' : 'secondary'}" data-sa="fx" data-k="${kind}" data-v="${v}">${v === 'now' ? 'Jetzt' : v}</button>`)
         .join('')}</div></li>`
     )
