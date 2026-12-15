@@ -2,7 +2,7 @@
 // Strategie: immer zuerst frisch aus dem Netz (damit Updates sofort ankommen),
 // nur wenn das nicht geht, die gespeicherte Version.
 
-const CACHE = 'spieleabend-2.8.2';
+const CACHE = 'spieleabend-2.9.0';
 const ASSETS = [
   './',
   './index.html',
@@ -24,6 +24,8 @@ const ASSETS = [
   './games/quiz/studio.js',
   './games/quiz/crop.js',
   './core/emotes.js',
+  './core/music.js',
+  './music/tracks.js',
   './vendor/firebase.js',
   './manifest.webmanifest',
   './fonts/bricolage-latin.woff2',

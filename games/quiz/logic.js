@@ -2314,3 +2314,25 @@ export function closeIntro(st, { seen = true } = {}) {
   if (!i) return st;
   return bump({ ...st, intro: null, ...(seen ? { introSeen: { ...(st.introSeen || {}), [introKey(i.b, i.c)]: true } } : {}) });
 }
+
+// ---------- Musik ----------
+
+/** Moment im Spiel → Playlist. Läuft bei einer Frage ein Timer, kommt die Countdown-Musik. */
+export function musicSlot(st) {
+  const q = st.q;
+  switch (st.phase) {
+    case 'lobby':
+    case 'end':
+      return 'lobby';
+    case 'duel':
+      return 'duel';
+    case 'board':
+      return st.intro ? 'category' : 'board';
+    case 'question':
+      if (!q || q.stage === 'closed') return 'board';
+      if (q.deadline && !q.timeUp && ['answer', 'all', 'buzz'].includes(q.stage)) return 'countdown';
+      return 'question';
+    default:
+      return null;
+  }
+}

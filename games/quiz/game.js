@@ -3295,6 +3295,20 @@ setInterval(() => {
   }
 }, 1000);
 
+// ---------- Musik ----------
+
+/** Spielt gerade ein Video oder Ton der Frage (oder der Ton-Test)? Dann macht die Musik Pause. */
+function mediaPlaying(api, st) {
+  const q = st.phase === 'question' && st.q;
+  if (q) {
+    const playable = (m) => m && !m.pending && ['video', 'audio', 'youtube'].includes(m.kind);
+    if (playable(q.media) && playInfo(api, q, 'media').playing) return true;
+    if (playable(q.solMedia) && playInfo(api, q, 'sol').playing) return true;
+  }
+  // Ton-Test und alles andere, was hier gerade hörbar läuft
+  return [...document.querySelectorAll('#app video, #app audio')].some((el) => !el.paused && !el.ended && !el.muted && el.currentTime > 0);
+}
+
 // ---------- Spiel-Definition ----------
 
 const QUIZ = {
@@ -3318,6 +3332,12 @@ const QUIZ = {
       meta: `${n} ${n === 1 ? 'Person' : 'Leute'}${phase === 'lobby' ? ', wartet auf Start' : phase === 'end' ? ', vorbei' : ', läuft'}`,
       joinLabel: 'Beitreten',
     };
+  },
+
+  /** Welche Musik gerade passt (siehe core/music.js); duck = Video/Ton der Frage läuft. */
+  musicFor(api, room) {
+    const st = stOf(api, room) || {};
+    return { slot: Q.musicSlot(st), duck: mediaPlaying(api, st) };
   },
 
   screenFor(api, room) {
@@ -3365,7 +3385,7 @@ const QUIZ = {
       const fresh = P.jlogSeen !== null && api.b.now() - lastJ.at < JLOG_MS;
       P.jlogSeen = lastJ.id;
       if (fresh) {
-        sound('open');
+        sound('joker');
         announce(jokerLine(api, next, lastJ));
         setTimeout(() => api.render(), JLOG_MS + 100);
       }

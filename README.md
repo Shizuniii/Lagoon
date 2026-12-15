@@ -430,6 +430,30 @@ Emotes legst du als Gruppenbesitzer direkt in der App an: Menü (☰) → **Emot
 
 Bis zu 100 Emotes gehen. Jedes Gerät lädt ein Bild nur einmal und merkt es sich; geänderte oder gelöschte Emotes räumt die App dort selbst auf. Fügst du ein Bild per Link ein (z. B. aus einem anderen Tab hineingezogen), klappt das nur, wenn die Seite es erlaubt – sonst das Bild erst speichern.
 
+## Musik & Töne
+
+Im Menü (☰) unter **Musik & Töne** stellt jede Person für sich ein: Musik an/aus und Lautstärke, Effekte an/aus und Lautstärke und **Höhen dämpfen** (macht helle Töne weicher, ist am Anfang an). Die Musik läuft nur auf dem eigenen Gerät.
+
+Jeder Moment im Spiel hat eigene Musik (festgelegt in `music/tracks.js`):
+
+| Moment | Wann |
+|---|---|
+| Lobby | Warteraum vor dem Spiel und am Ende; bei Wer bin ich nur im Warteraum |
+| Board | Auf dem Board, solange ein Feld gewählt wird, und wenn die Lösung zu sehen ist |
+| Kategorie-Erklärung | Solange die Erklärung einer Kategorie zu sehen ist |
+| Frage | Während eine Frage läuft – nur halb so laut |
+| Countdown | Statt der Frage-Musik, solange bei einer Frage ein Timer läuft |
+| Duell | Während der Duelle |
+
+- Beim Wechsel blendet die Musik weich über. Kommt ein Moment wieder (z. B. nach jeder Frage das Board), geht sein Stück dort weiter, wo es aufgehört hat – so hört man nicht ständig denselben Anfang.
+- Hat ein Moment mehrere Stücke, laufen sie gemischt; dasselbe Stück kommt nie zweimal direkt hintereinander, Künstler wechseln sich ab.
+- Spielt eine Frage selbst ein Video oder einen Ton ab, macht die Musik Pause.
+- Unter **Musik und Effekte anhören** lässt sich jedes Stück probehören. Für die Effekte gibt es neben dem jetzigen Ton drei Vorschläge (A, B, C) zum Vergleichen.
+
+Neue Musik: MP3 in `music/` legen und in `music/tracks.js` eintragen (am besten vorher auf gleiche Lautheit bringen, etwa −20 LUFS). Nur Musik nehmen, die man weitergeben darf (z. B. CC0, CC BY, Pixabay-Lizenz), denn das Repository ist öffentlich.
+
+**Musik von:** Kevin MacLeod (incompetech.com, CC BY 3.0), Blue Dot Sessions (CC BY-NC 4.0), HoliznaCC0, gilzoide und burabotti (CC0) sowie Melodigne, Music_For_Videos, PaoloArgento, Franzian-Deo, Sonican und NiKneT_Art (Pixabay-Lizenz). Die genauen Angaben stehen in der App unter **Musik und Effekte anhören**.
+
 ---
 
 ## Grenzen
@@ -455,8 +479,9 @@ Firebase im kostenlosen Spark-Tarif reicht locker: bis zu 100 Geräte gleichzeit
 | `index.html`, `style.css` | Seite und Aussehen |
 | `app.js` | Plattform: Gruppe, Startseite, Räume, Menü |
 | `core/backend.js` | Verbindung zu Firebase, Online-Status, Ping |
-| `core/ui.js` | Gemeinsame Bausteine (Zettel, Fenster, Töne) |
+| `core/ui.js` | Gemeinsame Bausteine (Zettel, Fenster, Effekt-Töne) |
 | `core/emotes.js` | Emotes im Raum und ihre Verwaltung |
+| `core/music.js`, `music/` | Hintergrundmusik, Fenster „Musik & Töne“; die Stücke und welches wann läuft (`music/tracks.js`) |
 | `games/index.js` | Liste der Spiele – hier wird ein neues Spiel eingetragen |
 | `games/werbinich/` | Wer bin ich? (`logic.js` Spielregeln und Rechte, `game.js` Bildschirme, `topics.js` eingebaute Themen, `catalog.js` Themenliste bearbeiten, `images.js` Bilder für Zettel) |
 | `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `game.js` Bildschirme und Host-Steuerung) |

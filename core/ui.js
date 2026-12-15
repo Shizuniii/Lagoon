@@ -309,10 +309,16 @@ export function confirmDialog({ title, text, ok = 'Ja', cancel = 'Abbrechen', da
 // ---------- Ton, Vibration, Bildschirm an ----------
 
 let audioCtx = null;
+const unlockListeners = new Set();
+/** Wird aufgerufen, sobald der Ton freigegeben ist (Browser erlauben ihn erst nach einem Klick). */
+export const onAudioUnlock = (fn) => unlockListeners.add(fn);
+const fireUnlock = () => unlockListeners.forEach((fn) => fn());
 export function unlockAudio() {
   try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const fresh = !audioCtx;
+    if (fresh) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume().then(fireUnlock, () => {});
+    else if (fresh) fireUnlock();
   } catch {
     audioCtx = null;
   }
@@ -322,41 +328,187 @@ if (typeof document !== 'undefined') {
   document.addEventListener('keydown', unlockAudio, { passive: true });
 }
 
-const SOUNDS = {
-  turn: [
-    [660, 0, 0.4],
-    [880, 0.15, 0.4],
-  ],
+// Einstellungen für Musik und Töne (pro Gerät). „sound“ schaltet die Effekte.
+export const SOUND_DEFAULTS = { music: true, musicVol: 40, sound: true, sfxVol: 70, soft: true };
+export const soundPref = (key) => store.get(key, SOUND_DEFAULTS[key]);
+/** Regler 0–100 → Verstärkung, angepasst ans Gehör (leise Stufen feiner). */
+export const volGain = (v) => Math.pow(Math.max(0, Math.min(100, Number(v) || 0)) / 100, 1.6);
+
+let bus = null;
+/** Ausgänge für Musik und Effekte – je mit eigener Lautstärke, danach „Höhen dämpfen“. */
+export function audioBus() {
+  if (!audioCtx) return null;
+  if (!bus || bus.ctx !== audioCtx) {
+    const soft = audioCtx.createBiquadFilter();
+    soft.type = 'highshelf';
+    soft.frequency.value = 3200;
+    soft.gain.value = 0;
+    const music = audioCtx.createGain();
+    const fx = audioCtx.createGain();
+    music.connect(soft);
+    fx.connect(soft);
+    soft.connect(audioCtx.destination);
+    bus = { ctx: audioCtx, music, fx, soft };
+    applyAudioPrefs(true);
+  }
+  return bus;
+}
+
+/** Lautstärken und Höhen-Dämpfer übernehmen (nach einer Änderung in den Einstellungen). */
+export function applyAudioPrefs(instant = false) {
+  if (!bus) return;
+  const t = bus.ctx.currentTime;
+  const set = (param, v) => (instant ? param.setValueAtTime(v, t) : param.setTargetAtTime(v, t, 0.06));
+  set(bus.soft.gain, soundPref('soft') ? -8 : 0);
+  set(bus.fx.gain, volGain(soundPref('sfxVol')));
+  set(bus.music.gain, volGain(soundPref('musicVol')));
+}
+
+// ---------- Effekte ----------
+// Jeder Moment hat die bisherige Fassung („now“) und drei neue Varianten zum Ausprobieren.
+// Gewählt wird später in FX_CHOICE – bis dahin klingt alles wie bisher.
+
+const NOTE = { G3: 196, D3: 146.83, A3: 220, C4: 261.63, E4: 329.63, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, B5: 987.77, C6: 1046.5, D6: 1174.66 };
+
+function synth(b) {
+  const ctx = b.ctx;
+  const t0 = ctx.currentTime + 0.005;
+  const out = (lp) => {
+    if (!lp) return b.fx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = lp;
+    f.connect(b.fx);
+    return f;
+  };
+  const env = (g, at, len, vol, attack) => {
+    g.gain.setValueAtTime(0.0001, t0 + at);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + at + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+  };
+  const S = {
+    tone(f, at, len, { type = 'sine', vol = 0.2, attack = 0.006, to = null, glide = null, lp = null } = {}) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f, t0 + at);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + at + (glide || len));
+      env(g, at, len, vol, attack);
+      o.connect(g).connect(out(lp));
+      o.start(t0 + at);
+      o.stop(t0 + at + len + 0.05);
+    },
+    /** Holz/Marimba: Grundton plus kurzer vierfacher Oberton. */
+    mallet(f, at, len = 0.45, vol = 0.22) {
+      S.tone(f, at, len, { vol });
+      S.tone(f * 3.9, at, Math.min(0.08, len), { vol: vol * 0.18 });
+    },
+    /** Glocke: unharmonische Teiltöne, klingt lange aus. */
+    bell(f, at, len = 1, vol = 0.12) {
+      S.tone(f, at, len, { vol, attack: 0.004 });
+      S.tone(f * 2.76, at, len * 0.45, { vol: vol * 0.25, attack: 0.004 });
+      S.tone(f * 5.4, at, len * 0.18, { vol: vol * 0.08, attack: 0.004 });
+    },
+    noise(at, len, { f = 1200, to = null, q = 0.9, vol = 0.08, type = 'bandpass' } = {}) {
+      const n = Math.max(1, Math.floor(ctx.sampleRate * (len + 0.05)));
+      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = type;
+      flt.Q.value = q;
+      flt.frequency.setValueAtTime(f, t0 + at);
+      if (to) flt.frequency.exponentialRampToValueAtTime(to, t0 + at + len);
+      const g = ctx.createGain();
+      env(g, at, len, vol, Math.min(0.03, len / 3));
+      src.connect(flt).connect(g).connect(b.fx);
+      src.start(t0 + at);
+      src.stop(t0 + at + len + 0.05);
+    },
+  };
+  return S;
+}
+
+/** Die bisherigen Töne (einfache Pieptöne). */
+const LEGACY = {
+  turn: [[660, 0, 0.4], [880, 0.15, 0.4]],
   open: [[990, 0, 0.18]],
-  buzz: [
-    [220, 0, 0.22],
-    [330, 0.02, 0.2],
-  ],
-  right: [
-    [784, 0, 0.25],
-    [1046, 0.12, 0.35],
-  ],
-  wrong: [
-    [330, 0, 0.3],
-    [247, 0.16, 0.4],
-  ],
+  buzz: [[220, 0, 0.22], [330, 0.02, 0.2]],
+  right: [[784, 0, 0.25], [1046, 0.12, 0.35]],
+  wrong: [[330, 0, 0.3], [247, 0.16, 0.4]],
 };
+const legacy = (kind) => (s) =>
+  (LEGACY[kind] || LEGACY.turn).forEach(([f, at, len]) =>
+    s.tone(f, at, len, { type: kind === 'buzz' ? 'square' : 'triangle', vol: kind === 'buzz' ? 0.08 : 0.2, attack: 0.02 })
+  );
+
+export const FX = {
+  turn: {
+    label: 'Du bist dran / du antwortest',
+    now: legacy('turn'),
+    A: (s) => { s.mallet(NOTE.G4, 0); s.mallet(NOTE.C5, 0.11, 0.6); },
+    B: (s) => { s.bell(NOTE.E5, 0, 0.9); s.bell(NOTE.C5, 0.28, 1.1); },
+    C: (s) => { s.mallet(NOTE.C5, 0, 0.3, 0.18); s.mallet(NOTE.E5, 0.07, 0.3, 0.18); s.mallet(NOTE.G5, 0.14, 0.5, 0.18); },
+  },
+  open: {
+    label: 'Buzzer geht auf, Joker-Runde beginnt',
+    now: legacy('open'),
+    A: (s) => { s.mallet(NOTE.G5, 0, 0.35, 0.18); s.mallet(NOTE.C5, 0, 0.35, 0.12); },
+    B: (s) => { s.bell(NOTE.G5, 0, 0.7, 0.1); s.bell(NOTE.C5, 0, 0.7, 0.08); },
+    C: (s) => { s.tone(NOTE.E4, 0, 0.14, { to: NOTE.E5, glide: 0.1, vol: 0.16 }); s.tone(NOTE.E5, 0.1, 0.2, { vol: 0.12 }); },
+  },
+  buzz: {
+    label: 'Du hast gebuzzert',
+    now: legacy('buzz'),
+    A: (s) => { s.tone(190, 0, 0.18, { to: 95, vol: 0.4 }); s.noise(0, 0.03, { f: 1400, type: 'lowpass', vol: 0.12 }); },
+    B: (s) => { s.tone(520, 0, 0.09, { type: 'triangle', vol: 0.22 }); s.tone(780, 0.005, 0.07, { type: 'triangle', vol: 0.12 }); },
+    C: (s) => { s.tone(147, 0, 0.28, { type: 'sawtooth', vol: 0.14, lp: 900, attack: 0.004 }); s.tone(220, 0, 0.28, { type: 'sawtooth', vol: 0.06, lp: 900, attack: 0.004 }); },
+  },
+  right: {
+    label: 'Deine Antwort war richtig',
+    now: legacy('right'),
+    A: (s) => [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6].forEach((f, i) => s.mallet(f, i * 0.07, i === 3 ? 0.7 : 0.35, 0.17)),
+    B: (s) => { s.bell(NOTE.G5, 0, 0.8, 0.11); s.bell(NOTE.C6, 0.13, 1.1, 0.11); },
+    C: (s) => {
+      [NOTE.C5, NOTE.E5, NOTE.G5].forEach((f) => s.tone(f, 0, 0.45, { type: 'triangle', vol: 0.09, lp: 2500 }));
+      s.tone(NOTE.C6, 0.17, 0.7, { type: 'triangle', vol: 0.12, lp: 2500 });
+      s.noise(0.17, 0.4, { f: 3000, to: 6000, vol: 0.02 });
+    },
+  },
+  wrong: {
+    label: 'Deine Antwort war falsch',
+    now: legacy('wrong'),
+    A: (s) => { s.tone(NOTE.G3, 0, 0.3, { type: 'triangle', vol: 0.22, lp: 1200 }); s.tone(NOTE.D3, 0.2, 0.55, { type: 'triangle', vol: 0.22, lp: 1200 }); },
+    B: (s) => { s.tone(233, 0, 0.3, { type: 'sawtooth', to: 220, vol: 0.1, lp: 800 }); s.tone(208, 0.3, 0.6, { type: 'sawtooth', to: 185, vol: 0.1, lp: 700 }); },
+    C: (s) => { s.tone(110, 0, 0.32, { to: 70, vol: 0.4 }); s.tone(NOTE.A3, 0, 0.35, { type: 'triangle', vol: 0.06, lp: 1500 }); s.tone(233, 0, 0.35, { type: 'triangle', vol: 0.06, lp: 1500 }); },
+  },
+  joker: {
+    label: 'Jemand setzt einen Joker ein',
+    now: legacy('open'),
+    A: (s) => { [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.B5].forEach((f, i) => s.tone(f, i * 0.05, 0.35, { vol: 0.09 })); s.bell(NOTE.D6, 0.22, 0.8, 0.06); },
+    B: (s) => { s.noise(0, 0.05, { f: 2500, type: 'highpass', vol: 0.05 }); s.mallet(NOTE.E5, 0.04, 0.3, 0.16); s.mallet(NOTE.A5, 0.11, 0.5, 0.16); },
+    C: (s) => { s.tone(NOTE.C4, 0, 0.42, { to: NOTE.G5, glide: 0.38, vol: 0.12 }); s.bell(NOTE.C5, 0.38, 0.8, 0.08); s.bell(NOTE.G5, 0.38, 0.8, 0.07); },
+  },
+};
+/** Für Tests: einen Effekt in einen beliebigen Ausgang rendern. */
+export const fxSynth = (b) => synth(b);
+/** Ausgewählte Variante je Moment (bis Shy gewählt hat: die bisherigen Töne). */
+const FX_CHOICE = {};
+
+/** Einen Effekt abspielen – auch zum Probehören einer bestimmten Variante. */
+export function playFx(kind, variant = null) {
+  const b = audioBus();
+  const set = FX[kind] || FX.turn;
+  const make = set[variant || FX_CHOICE[kind] || 'now'] || set.now;
+  if (!b || b.ctx.state !== 'running') return;
+  make(synth(b));
+}
 
 export function sound(kind = 'turn') {
-  if (!store.get('sound', true) || !audioCtx) return;
-  const t = audioCtx.currentTime;
-  (SOUNDS[kind] || SOUNDS.turn).forEach(([freq, delay, len]) => {
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = kind === 'buzz' ? 'square' : 'triangle';
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.0001, t + delay);
-    gain.gain.exponentialRampToValueAtTime(kind === 'buzz' ? 0.08 : 0.2, t + delay + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + len);
-    osc.connect(gain).connect(audioCtx.destination);
-    osc.start(t + delay);
-    osc.stop(t + delay + len + 0.05);
-  });
+  if (!soundPref('sound')) return;
+  playFx(kind);
 }
 
 export function vibrate(pattern) {

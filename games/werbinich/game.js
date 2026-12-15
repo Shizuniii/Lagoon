@@ -1073,6 +1073,11 @@ const GAME = {
     };
   },
 
+  /** Musik nur in der Lobby – beim Raten wird geredet. */
+  musicFor(api, room) {
+    return { slot: room.phase === G.PHASE.LOBBY || !room.round ? 'lobby' : null };
+  },
+
   screenFor(api, room) {
     if (room.phase === G.PHASE.LOBBY || !room.round) return 'wbi:lobby';
     if (room.phase === G.PHASE.PICKING) return G.isInRound(room, api.uid) ? 'wbi:picking' : 'wbi:watchPicking';

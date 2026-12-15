@@ -2,15 +2,16 @@
 // Die Spiele selbst liegen in games/<id>/ und melden sich in games/index.js an.
 import {
   COLORS, ICON, esc, hash, store, slot, setHTML, fmtDuration, fitNotes, fitWords, toast, openSheet, closeSheets,
-  confirmDialog, unlockAudio, sound, noteHTML,
+  confirmDialog, noteHTML,
 } from './core/ui.js';
 import { Backend, isConfigured, isPermissionError } from './core/backend.js';
 import { createEmotes } from './core/emotes.js';
+import { setMusic, openSoundSettings } from './core/music.js';
 import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.8.2';
+const VERSION = '2.9.0';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -449,6 +450,22 @@ function render() {
   updateNetbar();
   GAMES.forEach((g) => g.afterRender && g.afterRender(api));
   if (emotes) emotes.sync();
+  syncMusic();
+}
+
+/** Musik passend zum Moment im Spiel (das Spiel sagt, welcher Moment gerade ist). */
+function syncMusic() {
+  let m = null;
+  if (ctx.boot === 'ready') {
+    const entry = myRoomEntry();
+    const g = entry && gameById(entry[1].game);
+    try {
+      m = g && g.musicFor ? g.musicFor(api, entry[1], entry[0]) : null;
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  setMusic(m && m.slot, { duck: !!(m && m.duck) });
 }
 
 function topbar({ tape = null, back = null, title = null } = {}) {
@@ -681,7 +698,6 @@ platformScreens.home = {
 
 function openMenu() {
   const owner = ctx.owner === ctx.uid && ctx.boot === 'ready';
-  const soundOn = store.get('sound', true);
   openSheet({
     title: 'Menü',
     body: `${
@@ -691,8 +707,7 @@ function openMenu() {
           <button class="btn secondary" type="submit">Name speichern</button></form>`
         : ''
     }
-      <div class="toggle"><span>Töne</span>
-        <button class="switch" role="switch" aria-checked="${soundOn}" data-sa="sound" aria-label="Töne"></button></div>
+      <button class="btn secondary block" data-sa="sound">${ICON.audio} Musik & Töne</button>
       ${
         owner
           ? `<hr><div class="stack-tight"><h3>Gruppe verwalten</h3><p class="muted small">Das siehst nur du, weil du die Gruppe eingerichtet hast.</p></div>
@@ -707,13 +722,8 @@ function openMenu() {
       <p class="footer-note">${APP_NAME} ${VERSION}${ctx.uid ? `<br>Geräte-ID: ${esc(ctx.uid)}` : ''}</p>`,
     onAction(action, btn, api2) {
       if (action === 'sound') {
-        const on = !store.get('sound', true);
-        store.set('sound', on);
-        btn.setAttribute('aria-checked', String(on));
-        if (on) {
-          unlockAudio();
-          sound('turn');
-        }
+        api2.close();
+        openSoundSettings();
       }
       if (action === 'invite') {
         api2.close();
@@ -1025,6 +1035,7 @@ document.addEventListener('submit', (e) => {
 
 window.addEventListener('resize', () => scheduleRender());
 setInterval(updateTimers, 250);
+setInterval(syncMusic, 1000); // z. B. wenn ein Video der Frage zu Ende ist
 setInterval(() => {
   if (ctx.boot === 'ready' || ctx.boot === 'loading') scheduleRender();
 }, 5000);
