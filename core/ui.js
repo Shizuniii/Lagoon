@@ -329,10 +329,22 @@ if (typeof document !== 'undefined') {
 }
 
 // Einstellungen für Musik und Töne (pro Gerät). „sound“ schaltet die Effekte.
-export const SOUND_DEFAULTS = { music: true, musicVol: 40, sound: true, sfxVol: 70, soft: true };
+export const SOUND_DEFAULTS = { music: true, musicLevel: 50, sound: true, sfxLevel: 50, soft: true };
 export const soundPref = (key) => store.get(key, SOUND_DEFAULTS[key]);
-/** Regler 0–100 → Verstärkung, angepasst ans Gehör (leise Stufen feiner). */
-export const volGain = (v) => Math.pow(Math.max(0, Math.min(100, Number(v) || 0)) / 100, 1.6);
+/**
+ * Regler 0–100 → Verstärkung. 50 % ist die Grundlautstärke; jeder Schritt ändert gleich viel
+ * fürs Ohr (in Dezibel), nach oben wie nach unten. 0 % ist stumm.
+ */
+export const LEVELS = {
+  music: { base: 0.173, db: 0.3 }, // 50 %: etwas leiser als vorher; 100 %: fast volle Lautstärke
+  sfx: { base: 0.565, db: 0.18 },
+};
+export function levelGain(kind, v) {
+  const n = Math.max(0, Math.min(100, Number(v) || 0));
+  if (!n) return 0;
+  const L = LEVELS[kind];
+  return L.base * Math.pow(10, ((n - 50) * L.db) / 20);
+}
 
 let bus = null;
 /** Ausgänge für Musik und Effekte – je mit eigener Lautstärke, danach „Höhen dämpfen“. */
@@ -360,8 +372,8 @@ export function applyAudioPrefs(instant = false) {
   const t = bus.ctx.currentTime;
   const set = (param, v) => (instant ? param.setValueAtTime(v, t) : param.setTargetAtTime(v, t, 0.06));
   set(bus.soft.gain, soundPref('soft') ? -8 : 0);
-  set(bus.fx.gain, volGain(soundPref('sfxVol')));
-  set(bus.music.gain, volGain(soundPref('musicVol')));
+  set(bus.fx.gain, levelGain('sfx', soundPref('sfxLevel')));
+  set(bus.music.gain, levelGain('music', soundPref('musicLevel')));
 }
 
 // ---------- Effekte ----------
@@ -369,7 +381,7 @@ export function applyAudioPrefs(instant = false) {
 // damit man sie auseinanderhalten kann. „now“ ist der Ton, der im Spiel läuft; A, B und C
 // sind Vorschläge zum Probehören im Fenster „Musik & Töne“.
 
-const NOTE = { G3: 196, A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, B5: 987.77, E6: 1318.51 };
+const NOTE = { G3: 196, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, B4: 493.88, C5: 523.25, E5: 659.25, G5: 783.99 };
 
 function synth(b) {
   const ctx = b.ctx;
@@ -512,7 +524,7 @@ function synth(b) {
       if (vib) vibrato(o, at, len, f, 0.02, 6);
     },
     /** Quiz-Buzzer: zwei Rechtecktöne, gedämpft, mit leichtem Schnarren. */
-    buzzer(f, at, len, vol = 0.12) {
+    buzzer(f, at, len, vol = 0.12, { lp = 1500, rasp = 0.25 } = {}) {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, at0(at));
       g.gain.exponentialRampToValueAtTime(vol, at0(at) + 0.008);
@@ -523,16 +535,16 @@ function synth(b) {
       const lfo = ctx.createOscillator();
       const depth = ctx.createGain();
       lfo.frequency.value = 28;
-      depth.gain.value = 0.25;
+      depth.gain.value = rasp;
       lfo.connect(depth).connect(trem.gain);
       lfo.start(at0(at));
       lfo.stop(at0(at) + len + 0.05);
-      trem.connect(g).connect(dest({ lp: 1500 }));
+      trem.connect(g).connect(dest({ lp }));
       osc('square', f, at, len, trem);
       osc('square', f * 1.5, at, len, trem, 4);
     },
     /** Gezupfte Saite (Karplus-Strong). */
-    pluck(f, at, len = 1.3, vol = 0.3) {
+    pluck(f, at, len = 1.3, vol = 0.3, into = null) {
       const sr = ctx.sampleRate;
       const n = Math.floor(sr * len);
       const N = Math.max(2, Math.round(sr / f));
@@ -554,8 +566,27 @@ function synth(b) {
       src.buffer = buf;
       const g = ctx.createGain();
       g.gain.value = vol;
-      src.connect(g).connect(dest({ lp: 3500, wet: 0.3 }));
+      src.connect(g).connect(into || dest({ lp: 3500, wet: 0.3 }));
       src.start(at0(at));
+    },
+    /** E-Gitarre: gezupfter Powerchord, leicht verzerrt und gedämpft. */
+    guitar(freqs, at, len = 0.9, vol = 0.22) {
+      const shaper = ctx.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * 4) * 0.6;
+      shaper.curve = curve;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(vol, at0(at));
+      g.gain.setValueAtTime(vol, at0(at) + len * 0.6);
+      g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
+      shaper.connect(g).connect(dest({ lp: 2600, wet: 0.25 }));
+      freqs.forEach((f, i) => S.pluck(f, at + i * 0.012, len + 0.2, 0.9, shaper));
+    },
+    /** Trommel: Tonhöhe fällt schnell, dazu etwas Fell-Rauschen. */
+    drum(f, at, len, vol = 0.4, snare = 0) {
+      S.tone(f, at, len, { to: f * 0.62, glide: len * 0.6, vol, attack: 0.002 });
+      S.noise(at, Math.min(0.08, len), { f: 900, type: 'lowpass', vol: vol * 0.25 });
+      if (snare) S.noise(at, len * 0.8, { f: 1800, q: 0.7, vol: snare });
     },
   };
   return S;
@@ -565,8 +596,6 @@ function synth(b) {
 const LEGACY = {
   open: [[990, 0, 0.18]],
   buzz: [[220, 0, 0.22], [330, 0.02, 0.2]],
-  right: [[784, 0, 0.25], [1046, 0.12, 0.35]],
-  wrong: [[330, 0, 0.3], [247, 0.16, 0.4]],
 };
 const legacy = (kind) => (s) =>
   LEGACY[kind].forEach(([f, at, len]) =>
@@ -582,47 +611,37 @@ export const FX = {
   open: {
     label: 'Buzzer geht auf, Joker-Runde beginnt',
     now: legacy('open'),
-    A: (s) => { s.bell(NOTE.A3, 0, 1.6, 0.22, 0.35); s.bell(NOTE.E4, 0, 1.1, 0.08, 0.35); }, // Gong
-    B: (s) => [0, 0.11, 0.22].forEach((at) => s.bell(NOTE.E5, at, 0.5, 0.1, 0.2)), // Ringglocke
-    C: (s) => { s.noise(0, 0.22, { f: 250, to: 2500, q: 1.2, vol: 0.16 }); s.tone(160, 0, 0.2, { to: 70, vol: 0.35 }); }, // Wusch
+    A: (s) => { s.brass([NOTE.G3, NOTE.D4, NOTE.G4, NOTE.B4], 0, 0.4, 0.045); s.drum(98, 0, 0.5, 0.35); }, // Orchester-Stoß
+    B: (s) => { s.drum(150, 0, 0.14, 0.3); s.drum(105, 0.12, 0.4, 0.45, 0.06); }, // Trommeln „ba-DUM“
+    C: (s) => s.guitar([82.41, 123.47, 164.81], 0, 0.9), // E-Gitarre Powerchord
   },
   buzz: {
     label: 'Du hast gebuzzert',
     now: legacy('buzz'),
-    A: (s) => s.buzzer(110, 0, 0.35), // Show-Buzzer
-    B: (s) => { s.tone(900, 0, 0.09, { to: 160, glide: 0.08, vol: 0.35, attack: 0.002 }); s.noise(0, 0.01, { f: 1500, type: 'lowpass', vol: 0.1 }); }, // Plopp
-    C: (s) => { // Taster: drücken und loslassen
-      s.noise(0, 0.012, { f: 3000, type: 'highpass', vol: 0.12 });
-      s.tone(130, 0, 0.12, { to: 90, vol: 0.35, attack: 0.002 });
-      s.noise(0.08, 0.01, { f: 2500, type: 'highpass', vol: 0.06 });
-    },
+    A: (s) => s.buzzer(110, 0, 0.2), // kurzer Buzzer
+    B: (s) => s.buzzer(82, 0, 0.3, 0.14, { lp: 900, rasp: 0.12 }), // tiefer, weicher Buzzer
+    C: (s) => { s.noise(0, 0.012, { f: 3000, type: 'highpass', vol: 0.1 }); s.buzzer(130, 0.01, 0.25, 0.1, { rasp: 0.1 }); }, // Klick + Buzzer
   },
   right: {
     label: 'Deine Antwort war richtig',
-    now: legacy('right'),
-    A: (s) => { s.brass([NOTE.C4, NOTE.E4, NOTE.G4], 0, 0.14); s.brass([NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5], 0.16, 0.85); }, // Ta-daa
-    B: (s) => { s.tone(NOTE.B5, 0, 0.08, { type: 'triangle', vol: 0.18, lp: 3500 }); s.tone(NOTE.E6, 0.08, 0.5, { type: 'triangle', vol: 0.18, lp: 3500, wet: 0.2 }); }, // Münze
-    C: (s) => [NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5, NOTE.E5].forEach((f, i) => s.pluck(f, i * 0.025, 1.4, 0.22)), // Gitarre
+    // gewählt: Bläser-Fanfare „Ta-daa“
+    now: (s) => { s.brass([NOTE.C4, NOTE.E4, NOTE.G4], 0, 0.14); s.brass([NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5], 0.16, 0.85); },
   },
   wrong: {
     label: 'Deine Antwort war falsch',
-    now: legacy('wrong'),
-    A: (s) => { [233.08, 220, 207.65].forEach((f, i) => s.trombone(f, i * 0.3, 0.28)); s.trombone(196, 0.9, 0.95, { vib: true }); }, // Trauerposaune
-    B: (s) => { s.trombone(233.08, 0, 0.32); s.trombone(196, 0.34, 0.8, { to: 185, vib: true }); }, // Wah-waah
-    C: (s) => { s.tone(330, 0, 0.55, { type: 'triangle', to: 110, vol: 0.22, lp: 1200 }); s.tone(90, 0.5, 0.25, { to: 60, vol: 0.35 }); }, // Abgestürzt
+    // gewählt: traurige Posaune
+    now: (s) => { [233.08, 220, 207.65].forEach((f, i) => s.trombone(f, i * 0.3, 0.28)); s.trombone(196, 0.9, 0.95, { vib: true }); },
   },
   joker: {
     label: 'Jemand setzt einen Joker ein',
     now: legacy('open'),
-    A: (s) => { // Zauber
-      s.tone(NOTE.C4, 0, 0.9, { vol: 0.06, attack: 0.15, wet: 0.4 });
-      s.tone(NOTE.G4, 0, 0.9, { vol: 0.05, attack: 0.15, wet: 0.4 });
-      [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.A5, NOTE.D5, NOTE.G5, NOTE.E5, NOTE.A5, NOTE.C5, NOTE.G5].forEach((f, i) =>
-        s.tone(f, i * 0.035, 0.18, { vol: 0.09 - i * 0.006, wet: 0.5 })
-      );
+    A: (s) => { // Power-up mit Funkeln
+      s.tone(NOTE.C4, 0, 0.42, { to: NOTE.G5, glide: 0.38, vol: 0.12 });
+      [NOTE.E5, NOTE.G5, NOTE.C5 * 2, NOTE.G5].forEach((f, i) => s.tone(f, 0.38 + i * 0.05, 0.25, { vol: 0.07, wet: 0.5 }));
+      s.bell(NOTE.C5, 0.38, 0.9, 0.07, 0.4);
     },
-    B: (s) => { s.noise(0, 0.06, { f: 2200, type: 'lowpass', vol: 0.3 }); s.brass([NOTE.G4, NOTE.D5], 0.03, 0.3, 0.06); }, // Karte ausspielen
-    C: (s) => { s.tone(NOTE.C4, 0, 0.42, { to: NOTE.G5, glide: 0.38, vol: 0.12 }); s.bell(NOTE.C5, 0.38, 0.8, 0.08, 0); s.bell(NOTE.G5, 0.38, 0.8, 0.07, 0); }, // Power-up (wie vorher C)
+    B: (s) => { s.tone(130.81, 0, 0.27, { to: NOTE.C5, glide: 0.25, vol: 0.14, type: 'triangle', lp: 2000 }); s.brass([NOTE.C4, NOTE.G4, NOTE.C5], 0.25, 0.35, 0.05); }, // kurz und tief, mit Bläserstoß
+    C: (s) => { s.tone(NOTE.C4, 0, 0.32, { to: NOTE.C5, glide: 0.3, vol: 0.12 }); [NOTE.C5, NOTE.E5, NOTE.G5].forEach((f, i) => s.pluck(f, 0.3 + i * 0.03, 1.4, 0.25)); }, // mit gezupftem Akkord
   },
 };
 /** Für Tests: einen Effekt in einen beliebigen Ausgang rendern. */

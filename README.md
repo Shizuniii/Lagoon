@@ -432,7 +432,9 @@ Bis zu 100 Emotes gehen. Jedes Gerät lädt ein Bild nur einmal und merkt es sic
 
 ## Musik & Töne
 
-Im Menü (☰) unter **Musik & Töne** stellt jede Person für sich ein: Musik an/aus und Lautstärke, Effekte an/aus und Lautstärke und **Höhen dämpfen** (macht helle Töne weicher, ist am Anfang an). Die Musik läuft nur auf dem eigenen Gerät.
+Im Menü (☰) unter **Musik & Töne** stellt jede Person für sich ein: Musik an/aus und Lautstärke, Effekte an/aus und Lautstärke und **Höhen dämpfen** (macht helle Töne weicher, ist am Anfang an). Beide Regler starten bei 50 % – von dort geht es gleich weit lauter und leiser.
+
+Alle hören dasselbe Stück an derselben Stelle. Dafür führt das Spiel eine Musik-Uhr mit (wie lange jeder Moment schon Musik hatte); jedes Gerät rechnet daraus selbst aus, was gerade läuft – übertragen wird keine Musik. Lautstärke, Aus und Pause gelten nur für dich: Wer die Musik wieder anmacht, steigt an der gemeinsamen Stelle ein.
 
 Jeder Moment im Spiel hat eigene Musik (festgelegt in `music/tracks.js`):
 
@@ -445,12 +447,12 @@ Jeder Moment im Spiel hat eigene Musik (festgelegt in `music/tracks.js`):
 | Countdown | Statt der Frage-Musik, solange bei einer Frage ein Timer läuft |
 | Duell | Während der Duelle |
 
-- Beim Wechsel blendet die Musik weich über. Kommt ein Moment wieder (z. B. nach jeder Frage das Board), geht sein Stück dort weiter, wo es aufgehört hat – so hört man nicht ständig denselben Anfang.
-- Hat ein Moment mehrere Stücke, laufen sie gemischt; dasselbe Stück kommt nie zweimal direkt hintereinander, Künstler wechseln sich ab.
+- Beim Wechsel blendet die Musik weich über. Kommt ein Moment wieder (z. B. nach jeder Frage das Board), geht sein Stück dort weiter, wo es aufgehört hat – so hört man nicht ständig denselben Anfang. Bei Wer bin ich läuft die Lobby-Musik wie ein Radio ab Raumstart weiter.
+- Hat ein Moment mehrere Stücke, laufen sie gemischt (je Raum fest, bei allen gleich); dasselbe Stück kommt nie zweimal direkt hintereinander, Künstler wechseln sich ab.
 - Spielt eine Frage selbst ein Video oder einen Ton ab, macht die Musik Pause.
 - Unter **Musik und Effekte anhören** lässt sich jedes Stück probehören. Für die Effekte, die noch nicht feststehen, gibt es neben dem jetzigen Ton drei Vorschläge (A, B, C) zum Vergleichen.
 
-Neue Musik: MP3 in `music/` legen und in `music/tracks.js` eintragen (am besten vorher auf gleiche Lautheit bringen, etwa −20 LUFS). Nur Musik nehmen, die man weitergeben darf (z. B. CC0, CC BY, Pixabay-Lizenz), denn das Repository ist öffentlich.
+Neue Musik: MP3 in `music/` legen und in `music/tracks.js` mit genauer Länge (`dur`, in Sekunden) eintragen – am besten vorher auf gleiche Lautheit bringen, etwa −20 LUFS. Nur Musik nehmen, die man weitergeben darf (z. B. CC0, CC BY, Pixabay-Lizenz), denn das Repository ist öffentlich.
 
 **Musik von:** Kevin MacLeod (incompetech.com, CC BY 3.0), Blue Dot Sessions (CC BY-NC 4.0), HoliznaCC0, gilzoide und burabotti (CC0) sowie Melodigne, Music_For_Videos, PaoloArgento, Franzian-Deo, Sonican und NiKneT_Art (Pixabay-Lizenz). Die genauen Angaben stehen in der App unter **Musik und Effekte anhören**.
 

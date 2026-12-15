@@ -11,7 +11,7 @@ import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.9.1';
+const VERSION = '2.9.2';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -465,7 +465,7 @@ function syncMusic() {
       console.error(err);
     }
   }
-  setMusic(m && m.slot, { duck: !!(m && m.duck) });
+  setMusic(m && m.slot, { duck: !!(m && m.duck), pos: m ? m.pos : null, seed: m ? m.seed : null });
 }
 
 function topbar({ tape = null, back = null, title = null } = {}) {

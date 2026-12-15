@@ -6,7 +6,11 @@
 // Anfang, und es gibt keine Sprünge. Ist ein Stück zu Ende, kommt das nächste (gemischt,
 // nie zweimal hintereinander, Künstler wechseln sich möglichst ab).
 // Läuft bei einer Frage ein Video oder Ton, macht die Musik Pause.
-// Alles läuft nur auf dem eigenen Gerät; die Einstellungen gelten pro Gerät.
+//
+// Gleich bei allen: Das Spiel führt eine Musik-Uhr (wie lange jeder Moment schon Musik hatte).
+// Daraus und aus einer festen, je Raum gemischten Reihenfolge rechnet jedes Gerät dasselbe
+// Stück an derselben Stelle aus. Lautstärke, Aus und Pause bleiben pro Gerät; wer die Musik
+// wieder anmacht, steigt an der gemeinsamen Stelle ein.
 
 import { ICON, esc, store, openSheet, audioBus, applyAudioPrefs, soundPref, onAudioUnlock, unlockAudio, FX, playFx, sound } from './ui.js';
 import { SLOTS, SLOT_LEVEL, TRACKS, trackUrl } from '../music/tracks.js';
@@ -16,6 +20,7 @@ export const FADE_OUT = 1.2; // Sekunden: Ausblenden beim Wechsel
 export const XFADE = 1.5; // Sekunden: Überblenden am Ende eines Stücks
 const MEMORY_MS = 20 * 60 * 1000; // so lange merkt sich ein Moment, wo sein Stück stand
 const SETTLE_MS = 150; // kurze Zwischenstände (z. B. Erklärung zu → Frage auf) nicht anspielen
+const DRIFT_MAX = 2.5; // Sekunden: weicht ein Gerät weiter von der gemeinsamen Stelle ab, wird nachgestellt
 
 const byId = new Map(TRACKS.map((t) => [t.id, t]));
 export const tracksOf = (slot) => TRACKS.filter((t) => t.slot === slot);
@@ -44,6 +49,54 @@ export function shuffleOrder(tracks, { last = null, rnd = Math.random } = {}) {
   return out;
 }
 
+/** Zufallszahlen aus einem Text – auf jedem Gerät dieselben. */
+export function seededRandom(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return () => {
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const orderCache = new Map();
+function cycleOrder(list, seed, cycle) {
+  const key = `${seed}|${list[0].slot}|${list.map((t) => t.id).join(',')}`;
+  let runs = orderCache.get(key);
+  if (!runs) orderCache.set(key, (runs = []));
+  for (let c = runs.length; c <= cycle; c++) {
+    const prev = c ? runs[c - 1] : null;
+    runs.push(shuffleOrder(list, { last: prev ? prev[prev.length - 1] : null, rnd: seededRandom(`${key}|${c}`) }));
+  }
+  return runs[cycle];
+}
+
+/** So lange zählt ein Stück auf der gemeinsamen Zeitleiste – das nächste blendet schon XFADE vor dem Ende ein. */
+export const slotLen = (t) => Math.max(5, t.dur - XFADE);
+
+/**
+ * Welches Stück an der gemeinsamen Stelle `pos` (Sekunden Musik in diesem Moment) läuft:
+ * Die Stücke laufen in Runden; jede Runde ist neu gemischt (fest je Raum).
+ * → { id, offset (Sekunden im Stück), start (gemeinsame Stelle, an der es anfing), key }
+ */
+export function locate(list, seed, pos) {
+  const total = list.reduce((sum, t) => sum + slotLen(t), 0);
+  if (!list.length || !(total > 0) || !Number.isFinite(pos)) return null;
+  const p = Math.max(0, pos);
+  const cycle = Math.floor(p / total) % 5000;
+  let off = p % total;
+  const order = cycleOrder(list, String(seed), cycle);
+  for (let i = 0; i < order.length; i++) {
+    const t = list.find((x) => x.id === order[i]);
+    const len = slotLen(t);
+    if (off < len || i === order.length - 1) return { id: t.id, offset: Math.min(off, len), start: p - Math.min(off, len), key: `${cycle}:${i}` };
+    off -= len;
+  }
+  return null;
+}
+
 /** Soll ein Moment sein Stück weiterspielen? (nicht zu alt, nicht kurz vor Schluss) */
 export function resumable(mem, now, dur) {
   return !!mem && now - mem.at < MEMORY_MS && mem.t >= 0 && (!dur || mem.t < dur - 4);
@@ -64,7 +117,15 @@ const S = {
   onPreview: null,
   log: [], // die letzten Wechsel (für die Fehlersuche)
   settle: null,
+  sync: null, // gemeinsame Stelle: { slot, seed, pos, perf }
 };
+
+/** Gemeinsame Stelle jetzt (Sekunden Musik im aktuellen Moment) – oder null ohne Musik-Uhr. */
+function sharedPos() {
+  const y = S.sync;
+  return y ? y.pos + (performance.now() - y.perf) / 1000 : null;
+}
+const syncFor = (slot) => (S.sync && S.sync.slot === slot ? S.sync : null);
 const note = (s) => {
   S.log.push(`${Math.round(performance.now())} ${s}`);
   if (S.log.length > 40) S.log.shift();
@@ -101,8 +162,14 @@ function makeDeck(b) {
   const gain = b.ctx.createGain();
   gain.gain.value = 0;
   b.ctx.createMediaElementSource(el).connect(gain).connect(b.music);
-  const d = { el, gain, ctx: b.ctx, slot: null, id: null, token: 0, idle: true, ending: false, pending: null };
+  const d = { el, gain, ctx: b.ctx, slot: null, id: null, token: 0, idle: true, ending: false, pending: null, loc: null, aligned: false };
   el.addEventListener('playing', () => {
+    // Laden hat gedauert: auf die gemeinsame Stelle vorspulen, solange noch leise
+    if (d === S.active && d.loc && !d.aligned && syncFor(d.slot)) {
+      d.aligned = true;
+      const exp = sharedPos() - d.loc.start;
+      if (exp > 0 && Math.abs(el.currentTime - exp) > 0.3) el.currentTime = exp;
+    }
     if (d.pending && d.pending.token === d.token) {
       fade(d, d.pending.to, d.pending.sec);
       d.pending = null;
@@ -145,7 +212,7 @@ function startDeck(b, slot, id, t, sec, to) {
   const track = byId.get(id);
   const d = freeDeck(b);
   note(`start ${slot} ${id} @${Math.round(t || 0)} deck${S.decks.indexOf(d)}`);
-  Object.assign(d, { slot, id, idle: false, ending: false, pending: { token: d.token, to, sec } });
+  Object.assign(d, { slot, id, idle: false, ending: false, loc: null, aligned: false, pending: { token: d.token, to, sec } });
   d.gain.gain.cancelScheduledValues(b.ctx.currentTime);
   d.gain.gain.setValueAtTime(0, b.ctx.currentTime);
   const url = new URL(trackUrl(track), document.baseURI).href;
@@ -187,12 +254,53 @@ function advance(d, sec) {
   note(`advance ${d.slot} ${d.id} deck${S.decks.indexOf(d)}`);
   d.ending = true;
   const slot = d.slot;
+  const loc = d.loc;
   stopDeck(d, sec, false);
   delete S.pos[slot];
   S.active = null;
   const b = audioBus();
-  const id = b && nextId(slot);
+  if (!b) return;
+  const y = syncFor(slot);
+  if (y && loc) {
+    // gemeinsame Reihenfolge: das Stück, das nach diesem dran ist
+    const next = locate(tracksOf(slot), y.seed, loc.start + slotLen(byId.get(loc.id)) + 0.05);
+    if (next && !S.bad.has(next.id)) startSynced(b, slot, next, Math.min(0.6, sec + 0.1));
+    return;
+  }
+  const id = nextId(slot);
   if (id) S.active = startDeck(b, slot, id, 0, Math.min(0.6, sec + 0.1), level(slot));
+}
+
+function startSynced(b, slot, loc, sec) {
+  const now = sharedPos();
+  const offset = Math.max(0, Math.min(now == null ? loc.offset : now - loc.start, byId.get(loc.id).dur - 0.5));
+  S.active = startDeck(b, slot, loc.id, offset, sec, level(slot));
+  S.active.loc = loc;
+}
+
+/** Läuft hier noch das gemeinsame Stück an der gemeinsamen Stelle? Sonst weich angleichen. */
+function checkSync() {
+  const a = S.active;
+  const y = S.sync;
+  if (!y || !a || a.slot !== y.slot || a.ending || !a.loc) return;
+  const pos = sharedPos();
+  const loc = locate(tracksOf(y.slot), y.seed, pos);
+  if (!loc) return;
+  if (loc.key !== a.loc.key) {
+    if (a.loc.start > pos && a.loc.start - pos <= XFADE + 1) return; // nächstes Stück schon eingeblendet
+    const end = a.loc.start + slotLen(byId.get(a.loc.id));
+    if (pos >= end && pos - end < 1) return; // Stückende: der Übergang kommt gleich von selbst
+    note(`anderes Stück dran: ${loc.id}`);
+    stopDeck(a, FADE_OUT, false);
+    S.active = null;
+    const b = audioBus();
+    if (b && !S.bad.has(loc.id)) startSynced(b, y.slot, loc, FADE_IN);
+    return;
+  }
+  if (a.aligned && !a.el.paused && a.el.readyState >= 2 && Math.abs(a.el.currentTime - (pos - loc.start)) > DRIFT_MAX) {
+    note(`nachgestellt ${a.el.currentTime.toFixed(1)} → ${(pos - loc.start).toFixed(1)}`);
+    a.el.currentTime = pos - loc.start;
+  }
 }
 
 function apply() {
@@ -205,12 +313,21 @@ function apply() {
   }
   const want = soundPref('music') && !S.preview && !S.duck ? S.want : null;
   const a = S.active;
-  if (a && a.slot === want) return;
+  if (a && a.slot === want) {
+    checkSync();
+    return;
+  }
   if (a) {
     stopDeck(a, FADE_OUT, true);
     S.active = null;
   }
   if (!want) return;
+  const y = syncFor(want);
+  if (y) {
+    const loc = locate(tracksOf(want), y.seed, sharedPos());
+    if (loc && !S.bad.has(loc.id)) startSynced(b, want, loc, FADE_IN);
+    return;
+  }
   const mem = S.pos[want];
   const memTrack = mem && byId.get(mem.id);
   let id;
@@ -225,15 +342,25 @@ function apply() {
 
 onAudioUnlock(apply);
 
-/** Welcher Moment gerade ist (vom Spiel). duck: Video/Ton der Frage läuft. */
-export function setMusic(slot, { duck = false } = {}) {
+/**
+ * Welcher Moment gerade ist (vom Spiel). duck: Video/Ton der Frage läuft.
+ * pos/seed: gemeinsame Stelle in Sekunden und Raum – dann hören alle dasselbe.
+ */
+export function setMusic(slot, { duck = false, pos = null, seed = null } = {}) {
   const s = slot && SLOTS[slot] ? slot : null;
-  if (s === S.want && !!duck === S.duck) return;
+  S.sync = s && Number.isFinite(pos) && seed != null ? { slot: s, seed: String(seed), pos, perf: performance.now() } : null;
+  if (s === S.want && !!duck === S.duck) {
+    if (!S.settle) apply(); // gleicher Moment: nur angleichen (oder nach einem Fehler neu starten)
+    return;
+  }
   note(`moment ${s}${duck ? ' (Pause)' : ''}`);
   S.want = s;
   S.duck = !!duck;
   clearTimeout(S.settle);
-  S.settle = setTimeout(apply, SETTLE_MS);
+  S.settle = setTimeout(() => {
+    S.settle = null;
+    apply();
+  }, SETTLE_MS);
 }
 
 /** Für Tests: was gerade läuft. */
@@ -249,6 +376,8 @@ export function musicState() {
     gain: a ? a.gain.gain.value : 0,
     preview: S.preview ? S.preview.id : null,
     pos: { ...S.pos },
+    key: a && a.loc ? a.loc.key : null,
+    shared: sharedPos(),
     log: S.log.slice(),
   };
 }
@@ -312,11 +441,11 @@ export function openSoundSettings() {
     title: 'Musik & Töne',
     body: `<div class="stack-tight sound-set">
         ${switchHTML('music', 'Musik')}
-        ${rangeHTML('musicVol', 'Lautstärke Musik')}
-        <p class="muted small">Bei Fragen läuft die Musik leiser. Spielt eine Frage ein Video oder einen Ton ab, macht die Musik Pause.</p>
+        ${rangeHTML('musicLevel', 'Lautstärke Musik')}
+        <p class="muted small">Alle hören dasselbe Stück an derselben Stelle – nur die Lautstärke stellt jede Person selbst ein. Bei Fragen läuft die Musik leiser; spielt eine Frage ein Video oder einen Ton ab, macht sie Pause.</p>
         <hr>
         ${switchHTML('sound', 'Effekte', 'z. B. wenn du dran bist oder gebuzzert hast')}
-        ${rangeHTML('sfxVol', 'Lautstärke Effekte')}
+        ${rangeHTML('sfxLevel', 'Lautstärke Effekte')}
         <hr>
         ${switchHTML('soft', 'Höhen dämpfen', 'macht helle Töne weicher')}
         <button class="btn secondary block" data-sa="listen">${ICON.audio} Musik und Effekte anhören</button>

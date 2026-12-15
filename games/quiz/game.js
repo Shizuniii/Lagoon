@@ -175,7 +175,7 @@ async function mutate(api, fn) {
   const s0 = cur(api);
   if (!s0) return;
   const next = fn(s0);
-  const s1 = next && Q.fillAnswers(next, answerInputs(next.q));
+  const s1 = next && Q.musicClock(s0, Q.fillAnswers(next, answerInputs(next.q)), api.b.now());
   if (!s1 || s1 === s0) return;
   if (manual) noteManual(s0, s1);
   H.st = s1;
@@ -3236,7 +3236,7 @@ async function hostQuiz(api, id) {
     await api.b.deleteRoom(oldId).catch(() => {});
   }
   const roomId = makeId();
-  const room = { game: ID, host: api.uid, createdAt: api.b.now(), title: quiz.title, quizId: quiz.id, st: Q.newGame(quiz) };
+  const room = { game: ID, host: api.uid, createdAt: api.b.now(), title: quiz.title, quizId: quiz.id, st: Q.musicClock(null, Q.newGame(quiz), api.b.now()) };
   try {
     await api.b.write(`rooms/${roomId}`, room);
     api.enterRoom(roomId);
@@ -3335,9 +3335,9 @@ const QUIZ = {
   },
 
   /** Welche Musik gerade passt (siehe core/music.js); duck = Video/Ton der Frage läuft. */
-  musicFor(api, room) {
+  musicFor(api, room, roomId) {
     const st = stOf(api, room) || {};
-    return { slot: Q.musicSlot(st), duck: mediaPlaying(api, st) };
+    return { slot: Q.musicSlot(st), duck: mediaPlaying(api, st), pos: Q.musicPos(st, api.b.now()), seed: roomId };
   },
 
   screenFor(api, room) {

@@ -2336,3 +2336,27 @@ export function musicSlot(st) {
       return null;
   }
 }
+
+/**
+ * Musik-Uhr im Spielstand: wie lange jeder Moment schon Musik hatte. Daraus rechnen alle
+ * Geräte dasselbe Stück an derselben Stelle aus – ohne dass Musik selbst übertragen wird.
+ * mus = { s: Moment seit `at` (Serverzeit), acc: { Moment: Sekunden davor } }.
+ * Die Uhr läuft immer vom aktuellen Stand weiter (auch beim Rückgängigmachen).
+ */
+export function musicClock(prev, next, now) {
+  if (!next) return next;
+  const to = musicSlot(next);
+  const m = (prev && prev.mus) || next.mus || null;
+  if (m && m.s === to && Number.isFinite(m.at)) return next.mus === m ? next : { ...next, mus: m };
+  const acc = { ...((m && m.acc) || {}) };
+  if (m && m.s && Number.isFinite(m.at)) acc[m.s] = Math.round(((acc[m.s] || 0) + Math.max(0, (now - m.at) / 1000)) * 10) / 10;
+  return { ...next, mus: { s: to, at: now, acc } };
+}
+
+/** Gemeinsame Stelle (Sekunden) im aktuellen Moment – oder null, wenn die Uhr fehlt. */
+export function musicPos(st, now) {
+  const m = st && st.mus;
+  const slot = musicSlot(st || {});
+  if (!m || !slot || m.s !== slot || !Number.isFinite(m.at)) return null;
+  return ((m.acc && m.acc[slot]) || 0) + Math.max(0, (now - m.at) / 1000);
+}

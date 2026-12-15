@@ -1073,9 +1073,11 @@ const GAME = {
     };
   },
 
-  /** Musik nur in der Lobby – beim Raten wird geredet. */
-  musicFor(api, room) {
-    return { slot: room.phase === G.PHASE.LOBBY || !room.round ? 'lobby' : null };
+  /** Musik nur in der Lobby – beim Raten wird geredet. Läuft wie ein Radio ab Raumstart, bei allen gleich. */
+  musicFor(api, room, roomId) {
+    const lobby = room.phase === G.PHASE.LOBBY || !room.round;
+    const pos = room.createdAt ? Math.max(0, (api.b.now() - room.createdAt) / 1000) : null;
+    return { slot: lobby ? 'lobby' : null, pos, seed: roomId };
   },
 
   screenFor(api, room) {
