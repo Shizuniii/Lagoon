@@ -6,12 +6,13 @@ import {
 } from './core/ui.js';
 import { Backend, isConfigured, isPermissionError } from './core/backend.js';
 import { createEmotes } from './core/emotes.js';
-import { setMusic, openSoundSettings } from './core/music.js';
+import { setMusic, configureMusic } from './core/music.js';
+import { openSoundSettings, musicWidgetHTML, syncMusicWidget, toggleMusicPanel, skipMusic } from './core/music-ui.js';
 import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.9.2';
+const VERSION = '2.10.0';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -451,26 +452,45 @@ function render() {
   GAMES.forEach((g) => g.afterRender && g.afterRender(api));
   if (emotes) emotes.sync();
   syncMusic();
+  syncMusicWidget();
 }
 
-/** Musik passend zum Moment im Spiel (das Spiel sagt, welcher Moment gerade ist). */
+/**
+ * Musik passend zum Moment im Spiel: Das Spiel sagt, welcher Moment gerade ist und wo die
+ * gemeinsame Stelle liegt; Überspringen steht für alle Spiele gleich unter rooms/<id>/music.
+ */
 function syncMusic() {
   let m = null;
+  let room = null;
   if (ctx.boot === 'ready') {
     const entry = myRoomEntry();
-    const g = entry && gameById(entry[1].game);
+    room = entry && entry[1];
+    const g = room && gameById(room.game);
     try {
-      m = g && g.musicFor ? g.musicFor(api, entry[1], entry[0]) : null;
+      m = g && g.musicFor ? g.musicFor(api, room, entry[0]) : null;
     } catch (err) {
       console.error(err);
     }
   }
-  setMusic(m && m.slot, { duck: !!(m && m.duck), pos: m ? m.pos : null, seed: m ? m.seed : null });
+  const slot = m && m.slot;
+  const skips = slot && room && room.music && room.music.skips ? room.music.skips[slot] || null : null;
+  setMusic(slot, { duck: !!(m && m.duck), pos: m ? m.pos : null, seed: m ? m.seed : null, skips });
 }
+
+configureMusic({
+  me: () => ctx.uid,
+  /** Überspringen speichern – alle im Raum wechseln dann mit. */
+  requestSkip(slot, key, cut) {
+    const entry = myRoomEntry();
+    if (!entry || !ctx.b) return Promise.reject(new Error('Kein Raum'));
+    return ctx.b.write(`rooms/${entry[0]}/music/skips/${slot}/${key}`, { cut, by: ctx.uid });
+  },
+  onSkipped: ({ by, title }) => toast(`${memberName(by)} hat ${title ? `„${title}“` : 'ein Stück'} übersprungen.`),
+});
 
 function topbar({ tape = null, back = null, title = null } = {}) {
   const menu = `<button class="icon-btn" data-action="menu" aria-label="Menü öffnen">${ICON.menu}</button>`;
-  const right = emotes ? `<div class="topbar-right">${emotes.buttonHTML()}${menu}</div>` : menu;
+  const right = `<div class="topbar-right">${musicWidgetHTML()}${emotes ? emotes.buttonHTML() : ''}${menu}</div>`;
   let left;
   if (back) {
     left = `<div class="row"><button class="icon-btn" data-action="${esc(back)}" aria-label="Zurück">${ICON.back}</button>${
@@ -980,6 +1000,8 @@ const platformActions = {
   },
   menu: () => openMenu(),
   emotes: () => emotes && emotes.toggle(),
+  'np-open': () => toggleMusicPanel(),
+  'np-skip': () => skipMusic(),
   invite: () => invite(),
   'suggest-code': () => {
     const input = document.querySelector('form[data-form="setup"] input[name="code"]');

@@ -330,6 +330,8 @@ Menü (☰) → **Freunde einladen**. Das öffnet z. B. WhatsApp oder Discord mi
 | Emotes der Gruppe hinzufügen, umbenennen, sortieren, löschen | ✓ | | |
 | Emotes für den ganzen Raum aus- und einschalten | | ✓ | |
 | Emotes schicken, bei sich ausblenden | | ✓ | ✓ |
+| Musik überspringen (für alle im Raum) | | ✓ | ✓ |
+| Musik-Lautstärke, Musik und Effekte für sich aus | | ✓ | ✓ |
 
 Ändert der Besitzer den Gruppencode, bleiben alle bisherigen Mitglieder drin. Neue Leute brauchen ab dann den neuen Code. Wer draußen bleiben soll: erst entfernen, dann den Code ändern.
 
@@ -396,7 +398,7 @@ Betrifft das dein Gerät als Gruppenbesitzer: Tritt mit dem Code wieder bei, öf
 
 **Testen im normalen Browser-Tab** – Hänge `?dev` an die Adresse (`…/spieleabend/?dev`). Das überspringt nur den Installations-Hinweis; der Gruppencode wird trotzdem verlangt. In einem **Inkognito-Fenster** kannst du so am PC als zweite Person mitspielen und z. B. dein eigenes Quiz testen. (Ein normales zweites Fenster gilt als dieselbe Person.) Die Test-Person entfernst du danach unter **Mitglieder verwalten**.
 
-**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.8.1), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
+**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.10.0), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
 
 ---
 
@@ -450,6 +452,7 @@ Jeder Moment im Spiel hat eigene Musik (festgelegt in `music/tracks.js`):
 - Beim Wechsel blendet die Musik weich über. Kommt ein Moment wieder (z. B. nach jeder Frage das Board), geht sein Stück dort weiter, wo es aufgehört hat – so hört man nicht ständig denselben Anfang. Bei Wer bin ich läuft die Lobby-Musik wie ein Radio ab Raumstart weiter.
 - Hat ein Moment mehrere Stücke, laufen sie gemischt (je Raum fest, bei allen gleich); dasselbe Stück kommt nie zweimal direkt hintereinander, Künstler wechseln sich ab.
 - Spielt eine Frage selbst ein Video oder einen Ton ab, macht die Musik Pause.
+- **Leiste oben:** Im Raum zeigt eine kleine Leiste, was gerade läuft (die Scheibe dreht sich), daneben **Überspringen**. Überspringen gilt für alle im Raum – alle wechseln gemeinsam zum nächsten Stück, und die anderen sehen, wer übersprungen hat. Ein Klick auf den Titel klappt mehr auf: was als Nächstes kommt, die eigene Lautstärke und **Für mich aus**. Hat ein Moment nur ein Stück (Board), gibt es kein Überspringen.
 - Unter **Musik und Effekte anhören** lässt sich jedes Stück probehören. Für die Effekte, die noch nicht feststehen, gibt es neben dem jetzigen Ton drei Vorschläge (A, B, C) zum Vergleichen.
 
 Neue Musik: MP3 in `music/` legen und in `music/tracks.js` mit genauer Länge (`dur`, in Sekunden) eintragen – am besten vorher auf gleiche Lautheit bringen, etwa −20 LUFS. Nur Musik nehmen, die man weitergeben darf (z. B. CC0, CC BY, Pixabay-Lizenz), denn das Repository ist öffentlich.
@@ -483,7 +486,8 @@ Firebase im kostenlosen Spark-Tarif reicht locker: bis zu 100 Geräte gleichzeit
 | `core/backend.js` | Verbindung zu Firebase, Online-Status, Ping |
 | `core/ui.js` | Gemeinsame Bausteine (Zettel, Fenster, Effekt-Töne) |
 | `core/emotes.js` | Emotes im Raum und ihre Verwaltung |
-| `core/music.js`, `music/` | Hintergrundmusik, Fenster „Musik & Töne“; die Stücke und welches wann läuft (`music/tracks.js`) |
+| `core/music.js`, `music/` | Hintergrundmusik: welches Stück wann läuft (gemeinsame Zeitleiste, Überspringen) und das Abspielen; die Stücke stehen in `music/tracks.js` |
+| `core/music-ui.js` | Musik-Leiste oben, Fenster „Musik & Töne“ und „Musik und Effekte anhören“ |
 | `games/index.js` | Liste der Spiele – hier wird ein neues Spiel eingetragen |
 | `games/werbinich/` | Wer bin ich? (`logic.js` Spielregeln und Rechte, `game.js` Bildschirme, `topics.js` eingebaute Themen, `catalog.js` Themenliste bearbeiten, `images.js` Bilder für Zettel) |
 | `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `game.js` Bildschirme und Host-Steuerung) |

@@ -136,6 +136,24 @@
               ".validate": "newData.isBoolean() && newData.val() === true && ($right === 'round' || $right === 'topic' || $right === 'kick') && (data.val() === true || root.child('rooms').child($roomId).child('admin').val() === auth.uid)"
             }
           }
+        },
+        "music": {
+          "skips": {
+            "$slot": {
+              "$key": {
+                ".write": "auth != null && root.child('members').child(auth.uid).exists() && !data.exists() && (root.child('rooms').child($roomId).child('players').child(auth.uid).exists() || root.child('rooms').child($roomId).child('host').val() === auth.uid) && newData.child('by').val() === auth.uid",
+                ".validate": "$slot.matches(/^(lobby|board|category|question|countdown|duel)$/) && $key.length <= 12 && $key.matches(/^[0-9]+:[0-9]+$/) && newData.hasChildren(['cut', 'by']) && newData.child('cut').isNumber() && newData.child('cut').val() >= 0 && newData.child('cut').val() <= 1000 && newData.child('by').isString() && newData.child('by').val().length <= 128",
+                "cut": {},
+                "by": {},
+                "$other": {
+                  ".validate": false
+                }
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     },
