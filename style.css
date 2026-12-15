@@ -595,7 +595,7 @@ body.has-turnbar .toast { bottom: calc(200px + var(--safe-b)); }
 @keyframes emoteCool { from { --p: 100%; } to { --p: 0%; } }
 .emote-panel {
   position: fixed; z-index: 25; top: var(--top, calc(62px + var(--safe-t))); right: var(--right, 12px);
-  width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow: auto;
+  width: min(380px, calc(100vw - 24px)); max-height: min(72vh, 560px); overflow: auto;
   display: flex; flex-direction: column; gap: 10px; padding: 14px;
   background: var(--board); border: 1.5px solid var(--edge); border-radius: 18px;
   box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7);
@@ -604,7 +604,7 @@ body.has-turnbar .toast { bottom: calc(200px + var(--safe-b)); }
 .emote-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .emote-wait { color: var(--mist); font-size: var(--t-small); font-weight: 650; }
 .emote-group { margin: 4px 0 0; color: var(--mist); font-size: var(--t-small); font-weight: 750; }
-.emote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.emote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 6px; }
 .emote-pick {
   aspect-ratio: 1; display: grid; place-items: center; padding: 6px;
   background: var(--night); border: 1.5px solid transparent; border-radius: 14px;

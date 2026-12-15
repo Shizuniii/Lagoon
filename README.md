@@ -426,7 +426,9 @@ Emotes legst du als Gruppenbesitzer direkt in der App an: Menü (☰) → **Emot
 3. Jedes Emote bekommt erst den Dateinamen als Namen. In der Liste änderst du **Name** und **Gruppe** (z. B. Gefühle, Spiel, Anime, Memes) und die **Reihenfolge** mit ↑ ↓. Im Emote-Fenster stehen die Emotes nach Gruppen zusammen.
 4. Mit dem Papierkorb löschst du ein Emote für alle.
 
-Bis zu 60 Emotes gehen. Jedes Gerät lädt ein Bild nur einmal und merkt es sich; geänderte oder gelöschte Emotes räumt die App dort selbst auf. Fügst du ein Bild per Link ein (z. B. aus einem anderen Tab hineingezogen), klappt das nur, wenn die Seite es erlaubt – sonst das Bild erst speichern.
+**Emote-Paket importieren** übernimmt eine fertige Paket-Datei (`.json`) mit Bildern, Namen, Gruppen und Reihenfolge auf einmal. Emotes, die es mit gleichem Namen und gleicher Gruppe schon gibt, werden übersprungen – zweimal importieren schadet also nicht.
+
+Bis zu 100 Emotes gehen. Jedes Gerät lädt ein Bild nur einmal und merkt es sich; geänderte oder gelöschte Emotes räumt die App dort selbst auf. Fügst du ein Bild per Link ein (z. B. aus einem anderen Tab hineingezogen), klappt das nur, wenn die Seite es erlaubt – sonst das Bild erst speichern.
 
 ---
 

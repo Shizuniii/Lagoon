@@ -22,7 +22,7 @@ export const LIMITS = {
   fresh: 5000, // ältere Emotes (z. B. nach dem Beitreten) werden nicht mehr gezeigt
   shown: 8, // höchstens so viele gleichzeitig auf dem Bildschirm
   life: 3200, // so lange bleibt eins sichtbar
-  max: 60, // so viele Emotes kann die Gruppe haben
+  max: 100, // so viele Emotes kann die Gruppe haben
   bytes: 500 * 1024, // größte Bilddatei (bewegte Bilder werden nicht verkleinert)
   side: 256, // Standbilder werden auf höchstens so viele Pixel verkleinert
 };
@@ -114,6 +114,27 @@ export function readMeta(meta) {
     .filter(([id, m]) => ID_RE.test(id) && m && typeof m.name === 'string')
     .map(([id, m]) => ({ id, name: m.name.slice(0, 40), gruppe: String(m.gruppe || '').slice(0, 30), n: Number(m.n) || 0, v: Number(m.v) || 0, s: Number(m.s) || 0 }))
     .sort((a, b) => a.n - b.n || a.id.localeCompare(b.id));
+}
+
+/**
+ * Emote-Paket (JSON-Datei) lesen: { art: 'spieleabend-emotes', emotes: [{ name, gruppe, bild: 'data:image/…' }] }.
+ * Ergebnis: gültige Einträge in Reihenfolge; wirft einen Fehler, wenn es kein Paket ist.
+ */
+export function readPack(text) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('Die Datei ist kein Emote-Paket.');
+  }
+  if (!raw || raw.art !== 'spieleabend-emotes' || !Array.isArray(raw.emotes)) throw new Error('Die Datei ist kein Emote-Paket.');
+  return raw.emotes
+    .filter((e) => e && typeof e.bild === 'string' && /^data:image\/[a-z+.-]+;base64,/i.test(e.bild))
+    .map((e) => ({
+      name: String(e.name || '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Emote',
+      gruppe: String(e.gruppe || '').replace(/\s+/g, ' ').trim().slice(0, 30),
+      bild: e.bild,
+    }));
 }
 
 // ---------- Bilder vorbereiten ----------
@@ -613,13 +634,24 @@ export function createEmotes(api, { dev = false } = {}) {
     if (out) out.textContent = text;
   }
 
+  /** files: Dateien oder { file, name, gruppe } (aus einem Paket). */
   async function addFiles(files) {
     if (!isOwner() || !files.length) return;
     const errors = [];
     let added = 0;
+    let skipped = 0;
+    let named = 0;
     let n = S.group.reduce((a, e) => Math.max(a, e.n), 0);
     for (let i = 0; i < files.length; i++) {
-      const f = files[i];
+      const entry = files[i] instanceof Blob ? { file: files[i] } : files[i];
+      const f = entry.file;
+      const name = entry.name || nameFromFile(f.name);
+      const gruppe = entry.gruppe || '';
+      // aus einem Paket zweimal importiert? Dann nicht doppelt anlegen
+      if (entry.name && S.group.some((e) => e.name === name && e.gruppe === gruppe)) {
+        skipped += 1;
+        continue;
+      }
       if (S.group.length + S.pending.size >= LIMITS.max) {
         errors.push(`Mehr als ${LIMITS.max} Emotes gehen nicht.`);
         break;
@@ -629,23 +661,45 @@ export function createEmotes(api, { dev = false } = {}) {
       try {
         const blob = await prepareEmote(f);
         const data = await toDataUrl(blob);
-        const name = nameFromFile(f.name);
         id = emoteId(name, new Set([...S.group.map((e) => e.id), ...S.pending]));
         S.pending.add(id);
         const v = Date.now();
         n += 1;
-        await api.b.patch('emoteSet', { [`img/${id}`]: data, [`meta/${id}`]: { name, gruppe: '', n, v, s: blob.size } });
+        await api.b.patch('emoteSet', { [`img/${id}`]: data, [`meta/${id}`]: { name, gruppe, n, v, s: blob.size } });
         cachePut(`${id}@${v}`, blob); // dann muss dieses Gerät es nicht nochmal laden
         added += 1;
+        if (entry.name) named += 1;
       } catch (err) {
         errors.push(`${f.name || 'Bild'}: ${err && err.message ? err.message : 'Das hat nicht geklappt.'}`);
       } finally {
         S.pending.delete(id);
       }
     }
-    status(
-      [added ? `${added === 1 ? '1 Emote hinzugefügt. Gib ihm' : `${added} Emotes hinzugefügt. Gib ihnen`} unten einen Namen und eine Gruppe.` : '', ...errors].filter(Boolean).join(' ')
-    );
+    const done = !added
+      ? ''
+      : named === added
+        ? `${added === 1 ? '1 Emote' : `${added} Emotes`} hinzugefügt.`
+        : `${added === 1 ? '1 Emote hinzugefügt. Gib ihm' : `${added} Emotes hinzugefügt. Gib ihnen`} unten einen Namen und eine Gruppe.`;
+    const dup = skipped ? `${skipped === 1 ? '1 Emote gab es schon' : `${skipped} Emotes gab es schon`}, ${skipped === 1 ? 'es wurde' : 'sie wurden'} übersprungen.` : '';
+    status([done, dup, ...errors].filter(Boolean).join(' ') || 'Nichts hinzugefügt.');
+  }
+
+  /** Emote-Paket (JSON-Datei mit Namen, Gruppen und Bildern) auf einmal übernehmen. */
+  async function addPack(file) {
+    status('Paket wird gelesen …');
+    try {
+      const list = readPack(await file.text());
+      if (!list.length) throw new Error('In dem Paket sind keine Emotes.');
+      const entries = await Promise.all(
+        list.map(async (e) => {
+          const blob = await (await fetch(e.bild)).blob();
+          return { file: new File([blob], e.name, { type: blob.type }), name: e.name, gruppe: e.gruppe };
+        })
+      );
+      await addFiles(entries);
+    } catch (err) {
+      status(err && err.message ? err.message : 'Das Paket konnte nicht gelesen werden.');
+    }
   }
 
   async function addLink(url) {
@@ -746,13 +800,16 @@ export function createEmotes(api, { dev = false } = {}) {
       wide: true,
       body: `<div class="stack">
         <p class="hint">Die Emotes liegen in eurer Datenbank – sehen und schicken kann sie nur, wer in der Gruppe ist. Am besten quadratisch mit durchsichtigem Hintergrund. Standbilder verkleinert die App selbst, bewegte Bilder (GIF, WebP) dürfen höchstens ${Math.round(LIMITS.bytes / 1024)} KB groß sein.</p>
-        <div class="row-wrap"><button class="btn primary" type="button" data-sa="em-add">${ICON.plus} Bilder hinzufügen</button></div>
+        <div class="row-wrap"><button class="btn primary" type="button" data-sa="em-add">${ICON.plus} Bilder hinzufügen</button>
+          <button class="btn secondary" type="button" data-sa="em-pack">Emote-Paket importieren</button></div>
         <p class="muted small">Oder ein kopiertes Bild hier mit Strg+V einfügen bzw. ins Fenster ziehen.</p>
         <input type="file" hidden data-em-files accept="image/*" multiple>
+        <input type="file" hidden data-em-pack accept=".json,application/json">
         <p class="hint em-status" data-em-status aria-live="polite"></p>
         <div data-em-list><p class="muted">Lädt …</p></div></div>`,
       onAction(action, btn) {
         if (action === 'em-add') sheet.el.querySelector('[data-em-files]').click();
+        if (action === 'em-pack') sheet.el.querySelector('[data-em-pack]').click();
         if (action === 'em-del') removeEmote(btn.dataset.id);
         if (action === 'em-move') moveEmote(btn.dataset.id, Number(btn.dataset.d));
       },
@@ -764,6 +821,11 @@ export function createEmotes(api, { dev = false } = {}) {
       },
     });
     S.manager = sheet;
+    sheet.el.querySelector('[data-em-pack]').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (file) addPack(file);
+    });
     sheet.el.querySelector('[data-em-files]').addEventListener('change', (e) => {
       const files = [...(e.target.files || [])];
       e.target.value = '';
