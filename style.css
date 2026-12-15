@@ -1811,7 +1811,12 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .np-disc { display: grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--c-mint); }
 .np-disc svg { width: 100%; height: 100%; }
 .np-playing .np-disc svg { animation: np-spin 3.2s linear infinite; }
-.np-off .np-disc, .np-paused .np-disc, .np-preview .np-disc, .np-loading .np-disc { color: var(--mist); }
+.np-off .np-disc, .np-duck .np-disc, .np-held .np-disc, .np-mypause .np-disc, .np-preview .np-disc, .np-loading .np-disc { color: var(--mist); }
+.np-solo .np-disc { color: var(--c-yellow); }
+.np-badge {
+  flex: none; padding: 1px 7px; border-radius: 999px; background: var(--night);
+  color: var(--c-yellow); font-size: var(--t-small); font-weight: 700; white-space: nowrap;
+}
 .np-title { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-off .np-title { color: var(--mist); }
 .np-skip {
@@ -1840,6 +1845,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .np-time { display: flex; justify-content: space-between; gap: 10px; color: var(--mist); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
 .np-bar { height: 6px; background: var(--night); border-radius: 999px; overflow: hidden; }
 .np-bar span { display: block; height: 100%; width: 0; background: var(--c-mint); border-radius: inherit; transition: width 0.45s linear; }
+.np-solo .np-bar span { background: var(--c-yellow); }
 .np-next { margin: 0; color: var(--mist); font-size: var(--t-meta); }
 .np-ctrls { display: flex; flex-wrap: wrap; gap: 8px; }
 .np-ctrls .btn { width: auto; flex: 1 1 auto; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -1851,7 +1857,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .np-hint { margin: 0; color: var(--mist); font-size: var(--t-small); line-height: 1.4; }
 .np-more { width: auto; align-self: flex-start; }
 @media (max-width: 640px) {
-  .np-title { display: none; }
+  .np-title, .np-badge { display: none; }
   .np-main { padding: 0 9px; }
 }
 @media (prefers-reduced-motion: reduce) {

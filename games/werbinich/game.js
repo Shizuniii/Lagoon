@@ -1073,11 +1073,36 @@ const GAME = {
     };
   },
 
-  /** Musik nur in der Lobby – beim Raten wird geredet. Läuft wie ein Radio ab Raumstart, bei allen gleich. */
+  /**
+   * Musik nur in der Lobby – beim Raten wird geredet. Läuft wie ein Radio ab Raumstart, bei allen
+   * gleich; hält der Admin sie an, steht die Stelle (music.pause, music.hold = Sekunden Pause bisher).
+   */
   musicFor(api, room, roomId) {
     const lobby = room.phase === G.PHASE.LOBBY || !room.round;
-    const pos = room.createdAt ? Math.max(0, (api.b.now() - room.createdAt) / 1000) : null;
-    return { slot: lobby ? 'lobby' : null, pos, seed: roomId };
+    const mu = room.music || {};
+    const pause = mu.pause && Number.isFinite(mu.pause.at) ? mu.pause : null;
+    const now = api.b.now();
+    const held = (Number(mu.hold) || 0) + (pause ? Math.max(0, (now - pause.at) / 1000) : 0);
+    const pos = room.createdAt ? Math.max(0, (now - room.createdAt) / 1000 - held) : null;
+    return { slot: lobby ? 'lobby' : null, pos, seed: roomId, paused: !!pause, pausedBy: pause ? pause.by : null };
+  },
+
+  /** Musik für alle anhalten oder weiterlaufen lassen – nur der Admin. */
+  async musicPause(api, room, roomId, on) {
+    await api.roomTx(roomId, (s) => {
+      if (!s || s.admin !== api.uid) return s;
+      const mu = { ...(s.music || {}) };
+      const now = api.b.now();
+      if (on) {
+        if (mu.pause) return s;
+        mu.pause = { at: now, by: api.uid };
+      } else {
+        if (!mu.pause) return s;
+        mu.hold = Math.round(((Number(mu.hold) || 0) + Math.max(0, (now - mu.pause.at) / 1000)) * 10) / 10;
+        delete mu.pause;
+      }
+      return { ...s, music: mu };
+    });
   },
 
   screenFor(api, room) {

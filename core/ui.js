@@ -377,11 +377,11 @@ export function applyAudioPrefs(instant = false) {
 }
 
 // ---------- Effekte ----------
-// Jeder Moment hat seinen eigenen Klang (Marimba, Gong, Buzzer, Bläser, Posaune, Zauber),
-// damit man sie auseinanderhalten kann. „now“ ist der Ton, der im Spiel läuft; A, B und C
-// sind Vorschläge zum Probehören im Fenster „Musik & Töne“.
+// Jeder Moment hat seinen eigenen Klang, damit man sie auseinanderhalten kann: Marimba, Bläser und
+// Posaune sind hier gebaut, Countdown, Buzzer und Joker sind Aufnahmen (sfx/). „now“ ist der Ton im
+// Spiel; weitere Schlüssel (A, B, C) wären Vorschläge zum Probehören im Fenster „Musik & Töne“.
 
-const NOTE = { G3: 196, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, B4: 493.88, C5: 523.25, E5: 659.25, G5: 783.99 };
+const NOTE = { C4: 261.63, E4: 329.63, G4: 392, C5: 523.25, E5: 659.25, G5: 783.99 };
 
 function synth(b) {
   const ctx = b.ctx;
@@ -465,30 +465,6 @@ function synth(b) {
       S.tone(f, at, len, { vol, wet });
       S.tone(f * 3.9, at, Math.min(0.08, len), { vol: vol * 0.18 });
     },
-    /** Glocke/Gong: unharmonische Teiltöne, klingt lange aus. */
-    bell(f, at, len = 1, vol = 0.12, wet = 0.3) {
-      S.tone(f, at, len, { vol, attack: 0.003, wet });
-      S.tone(f * 2.76, at, len * 0.45, { vol: vol * 0.3, attack: 0.003, wet });
-      S.tone(f * 5.4, at, len * 0.15, { vol: vol * 0.08, attack: 0.003 });
-    },
-    noise(at, len, { f = 1200, to = null, q = 0.9, vol = 0.08, type = 'bandpass', wet = 0 } = {}) {
-      const n = Math.max(1, Math.floor(ctx.sampleRate * (len + 0.05)));
-      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const flt = ctx.createBiquadFilter();
-      flt.type = type;
-      flt.Q.value = q;
-      flt.frequency.setValueAtTime(f, at0(at));
-      if (to) flt.frequency.exponentialRampToValueAtTime(to, at0(at) + len);
-      const g = ctx.createGain();
-      env(g, at, len, vol, Math.min(0.01, len / 3));
-      src.connect(flt).connect(g).connect(dest({ wet }));
-      src.start(at0(at));
-      src.stop(at0(at) + len + 0.05);
-    },
     /** Bläser: je Ton zwei leicht verstimmte Sägezähne, Filter öffnet sich wie beim Anblasen. */
     brass(freqs, at, len, vol = 0.05) {
       const g = ctx.createGain();
@@ -523,125 +499,165 @@ function synth(b) {
       if (to) o.frequency.exponentialRampToValueAtTime(to, at0(at) + len);
       if (vib) vibrato(o, at, len, f, 0.02, 6);
     },
-    /** Quiz-Buzzer: zwei Rechtecktöne, gedämpft, mit leichtem Schnarren. */
-    buzzer(f, at, len, vol = 0.12, { lp = 1500, rasp = 0.25 } = {}) {
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, at0(at));
-      g.gain.exponentialRampToValueAtTime(vol, at0(at) + 0.008);
-      g.gain.setValueAtTime(vol, at0(at) + len - 0.04);
-      g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
-      const trem = ctx.createGain();
-      trem.gain.value = 0.75;
-      const lfo = ctx.createOscillator();
-      const depth = ctx.createGain();
-      lfo.frequency.value = 28;
-      depth.gain.value = rasp;
-      lfo.connect(depth).connect(trem.gain);
-      lfo.start(at0(at));
-      lfo.stop(at0(at) + len + 0.05);
-      trem.connect(g).connect(dest({ lp }));
-      osc('square', f, at, len, trem);
-      osc('square', f * 1.5, at, len, trem, 4);
-    },
-    /** Gezupfte Saite (Karplus-Strong). */
-    pluck(f, at, len = 1.3, vol = 0.3, into = null) {
-      const sr = ctx.sampleRate;
-      const n = Math.floor(sr * len);
-      const N = Math.max(2, Math.round(sr / f));
-      const ring = new Float32Array(N);
-      let prev = 0;
-      for (let i = 0; i < N; i++) {
-        prev = prev * 0.6 + (Math.random() * 2 - 1) * 0.4;
-        ring[i] = prev;
-      }
-      const buf = ctx.createBuffer(1, n, sr);
-      const d = buf.getChannelData(0);
-      for (let i = 0, k = 0; i < n; i++) {
-        const next = (k + 1) % N;
-        d[i] = ring[k];
-        ring[k] = 0.996 * 0.5 * (ring[k] + ring[next]);
-        k = next;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const g = ctx.createGain();
-      g.gain.value = vol;
-      src.connect(g).connect(into || dest({ lp: 3500, wet: 0.3 }));
-      src.start(at0(at));
-    },
-    /** E-Gitarre: gezupfter Powerchord, leicht verzerrt und gedämpft. */
-    guitar(freqs, at, len = 0.9, vol = 0.22) {
-      const shaper = ctx.createWaveShaper();
-      const curve = new Float32Array(1024);
-      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * 4) * 0.6;
-      shaper.curve = curve;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(vol, at0(at));
-      g.gain.setValueAtTime(vol, at0(at) + len * 0.6);
-      g.gain.exponentialRampToValueAtTime(0.0001, at0(at) + len);
-      shaper.connect(g).connect(dest({ lp: 2600, wet: 0.25 }));
-      freqs.forEach((f, i) => S.pluck(f, at + i * 0.012, len + 0.2, 0.9, shaper));
-    },
-    /** Trommel: Tonhöhe fällt schnell, dazu etwas Fell-Rauschen. */
-    drum(f, at, len, vol = 0.4, snare = 0) {
-      S.tone(f, at, len, { to: f * 0.62, glide: len * 0.6, vol, attack: 0.002 });
-      S.noise(at, Math.min(0.08, len), { f: 900, type: 'lowpass', vol: vol * 0.25 });
-      if (snare) S.noise(at, len * 0.8, { f: 1800, q: 0.7, vol: snare });
+    /** Aufgenommener Klang aus sfx/ (siehe SAMPLES); from: Stelle in der Datei oder 'last' = letzter Ton. */
+    sample(name, at = 0, from = 0) {
+      playSample(b, name, at0(at), from);
     },
   };
   return S;
 }
 
-/** Die ursprünglichen Pieptöne (noch für die Momente, für die nichts gewählt ist). */
-const LEGACY = {
-  open: [[990, 0, 0.18]],
-  buzz: [[220, 0, 0.22], [330, 0.02, 0.2]],
+// ---------- Aufgenommene Effekte (sfx/, Pixabay-Lizenz) ----------
+// Beim ersten Klick geladen und einmal dekodiert. vol gleicht die Dateien an die übrigen Effekte an.
+
+export const SAMPLES = {
+  countdown: { url: 'sfx/countdown.mp3', vol: 0.8, credit: 'Countdown Sound Effect 8 Bit – lesiakower' },
+  buzz: { url: 'sfx/buzz.mp3', vol: 0.56, credit: 'TV Show Hiter – alexis_gaming_cam' },
+  joker: { url: 'sfx/joker.mp3', vol: 0.56, credit: 'Item Pick Up – freesound_community' },
 };
-const legacy = (kind) => (s) =>
-  LEGACY[kind].forEach(([f, at, len]) =>
-    s.tone(f, at, len, { type: kind === 'buzz' ? 'square' : 'triangle', vol: kind === 'buzz' ? 0.08 : 0.2, attack: 0.02 })
-  );
+const samples = new Map(); // Name → { promise, data: { buf, hits } | null }
+
+/** Wo in der Datei die einzelnen Töne einsetzen (Sekunden) – für den Countdown. */
+export function findHits(buf) {
+  const d = buf.getChannelData(0);
+  const step = Math.max(1, Math.round(buf.sampleRate * 0.005));
+  const peaks = [];
+  let top = 1e-6;
+  for (let i = 0; i < d.length; i += step) {
+    let m = 0;
+    for (let j = i; j < Math.min(d.length, i + step); j++) m = Math.max(m, Math.abs(d[j]));
+    peaks.push(m);
+    top = Math.max(top, m);
+  }
+  const hits = [];
+  let quiet = Infinity; // Blöcke seit dem letzten lauten Block
+  peaks.forEach((m, i) => {
+    if (m > top * 0.1) {
+      if (quiet >= 20) hits.push((i * step) / buf.sampleRate); // ≥ 0,1 s Ruhe davor → neuer Ton
+      quiet = 0;
+    } else quiet++;
+  });
+  return hits;
+}
+
+/** Datei laden und dekodieren (einmal je Datei; nach einem Fehler beim nächsten Mal erneut). */
+export function loadSample(name, ctx = audioCtx) {
+  const def = SAMPLES[name];
+  if (!def) return Promise.resolve(null);
+  const have = samples.get(name);
+  if (have) return have.promise;
+  const dec = ctx || new OfflineAudioContext(1, 1, 44100);
+  const entry = { promise: null, data: null };
+  entry.promise = fetch(new URL(def.url, document.baseURI))
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${def.url}: ${r.status}`))))
+    .then((bytes) => dec.decodeAudioData(bytes))
+    .then((buf) => (entry.data = { buf, hits: findHits(buf) }))
+    .catch((err) => {
+      console.warn('Effekt lädt nicht', err);
+      samples.delete(name);
+      return null;
+    });
+  samples.set(name, entry);
+  return entry.promise;
+}
+onAudioUnlock(() => Object.keys(SAMPLES).forEach((n) => loadSample(n)));
+
+const sampleNow = (name) => {
+  const e = samples.get(name);
+  return e && e.data;
+};
+
+/** Sample starten: when = Zeit der Audio-Uhr, from = Sekunde in der Datei oder 'last'. → Quelle */
+function startSample(b, name, data, when, from) {
+  const last = data.hits.length ? data.hits[data.hits.length - 1] : 0;
+  const off = Math.max(0, from === 'last' ? last - 0.004 : from);
+  const src = b.ctx.createBufferSource();
+  src.buffer = data.buf;
+  const g = b.ctx.createGain();
+  g.gain.value = SAMPLES[name].vol;
+  src.connect(g).connect(b.fx);
+  src.start(Math.max(b.ctx.currentTime, when), off);
+  return src;
+}
+
+/** Sample abspielen. Ist es noch nicht geladen, kommt es nur, wenn es gleich da ist (sonst zu spät). */
+function playSample(b, name, when, from = 0) {
+  const data = sampleNow(name);
+  if (data) return void startSample(b, name, data, when, from);
+  const asked = performance.now();
+  loadSample(name, b.ctx).then((d) => {
+    if (d && performance.now() - asked < 400) startSample(b, name, d, b.ctx.currentTime, from);
+  });
+}
+
+/**
+ * Countdown, dessen letzter Ton genau dann erklingt, wenn der Buzzer aufgeht (ms: Millisekunden
+ * bis dahin). Reicht die Zeit nicht für den ganzen Countdown, setzt er beim nächsten passenden Ton
+ * ein (nie mitten in einem); ist es schon so weit, kommt nur der letzte Ton. → Funktion zum Abbrechen.
+ */
+export function countdownSound(ms) {
+  const b = audioBus();
+  if (!soundPref('sound') || !b || b.ctx.state !== 'running') return () => {};
+  const due = performance.now() + Math.max(0, ms);
+  let src = null;
+  let gone = false;
+  const go = (data) => {
+    if (gone || !data) return;
+    const lat = b.ctx.outputLatency || b.ctx.baseLatency || 0; // bis der Ton aus dem Lautsprecher kommt
+    const hits = data.hits.length ? data.hits : [0];
+    const last = hits[hits.length - 1];
+    const pos = last - ((due - performance.now()) / 1000 - lat); // Stelle, die jetzt dran wäre
+    const t = b.ctx.currentTime;
+    if (pos <= 0) src = startSample(b, 'countdown', data, t - pos, 0);
+    else if (pos >= last) src = startSample(b, 'countdown', data, t, 'last');
+    else {
+      const next = hits.find((h) => h >= pos - 0.03); // gerade erst angefangen: mit einsteigen
+      src = next <= pos ? startSample(b, 'countdown', data, t, pos) : startSample(b, 'countdown', data, t + (next - pos) - 0.004, next - 0.004);
+    }
+  };
+  const data = sampleNow('countdown');
+  if (data) go(data);
+  else loadSample('countdown', b.ctx).then(go);
+  return () => {
+    gone = true;
+    if (src) {
+      try {
+        src.stop();
+      } catch {
+        /* schon zu Ende */
+      }
+    }
+  };
+}
 
 export const FX = {
   turn: {
     label: 'Du bist dran / du antwortest',
-    // gewählt: Marimba aufwärts
-    now: (s) => { s.mallet(NOTE.C5, 0, 0.3, 0.18); s.mallet(NOTE.E5, 0.07, 0.3, 0.18); s.mallet(NOTE.G5, 0.14, 0.5, 0.18); },
+    now: (s) => { s.mallet(NOTE.C5, 0, 0.3, 0.18); s.mallet(NOTE.E5, 0.07, 0.3, 0.18); s.mallet(NOTE.G5, 0.14, 0.5, 0.18); }, // Marimba aufwärts
   },
   open: {
-    label: 'Buzzer geht auf, Joker-Runde beginnt',
-    now: legacy('open'),
-    A: (s) => { s.brass([NOTE.G3, NOTE.D4, NOTE.G4, NOTE.B4], 0, 0.4, 0.045); s.drum(98, 0, 0.5, 0.35); }, // Orchester-Stoß
-    B: (s) => { s.drum(150, 0, 0.14, 0.3); s.drum(105, 0.12, 0.4, 0.45, 0.06); }, // Trommeln „ba-DUM“
-    C: (s) => s.guitar([82.41, 123.47, 164.81], 0, 0.9), // E-Gitarre Powerchord
+    label: 'Buzzer geht auf (Countdown, der letzte Ton ist das Öffnen)',
+    now: (s) => s.sample('countdown'),
+  },
+  jround: {
+    label: 'Joker-Runde beginnt',
+    now: (s) => s.sample('countdown', 0, 'last'), // nur der hohe Schlusston des Countdowns
   },
   buzz: {
     label: 'Du hast gebuzzert',
-    now: legacy('buzz'),
-    A: (s) => s.buzzer(110, 0, 0.2), // kurzer Buzzer
-    B: (s) => s.buzzer(82, 0, 0.3, 0.14, { lp: 900, rasp: 0.12 }), // tiefer, weicher Buzzer
-    C: (s) => { s.noise(0, 0.012, { f: 3000, type: 'highpass', vol: 0.1 }); s.buzzer(130, 0.01, 0.25, 0.1, { rasp: 0.1 }); }, // Klick + Buzzer
+    now: (s) => s.sample('buzz'),
   },
   right: {
     label: 'Deine Antwort war richtig',
-    // gewählt: Bläser-Fanfare „Ta-daa“
-    now: (s) => { s.brass([NOTE.C4, NOTE.E4, NOTE.G4], 0, 0.14); s.brass([NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5], 0.16, 0.85); },
+    now: (s) => { s.brass([NOTE.C4, NOTE.E4, NOTE.G4], 0, 0.14); s.brass([NOTE.C4, NOTE.E4, NOTE.G4, NOTE.C5], 0.16, 0.85); }, // Bläser „Ta-daa“
   },
   wrong: {
     label: 'Deine Antwort war falsch',
-    // gewählt: traurige Posaune
-    now: (s) => { [233.08, 220, 207.65].forEach((f, i) => s.trombone(f, i * 0.3, 0.28)); s.trombone(196, 0.9, 0.95, { vib: true }); },
+    now: (s) => { [233.08, 220, 207.65].forEach((f, i) => s.trombone(f, i * 0.3, 0.28)); s.trombone(196, 0.9, 0.95, { vib: true }); }, // traurige Posaune
   },
   joker: {
     label: 'Jemand setzt einen Joker ein',
-    now: legacy('open'),
-    A: (s) => { // Power-up mit Funkeln
-      s.tone(NOTE.C4, 0, 0.42, { to: NOTE.G5, glide: 0.38, vol: 0.12 });
-      [NOTE.E5, NOTE.G5, NOTE.C5 * 2, NOTE.G5].forEach((f, i) => s.tone(f, 0.38 + i * 0.05, 0.25, { vol: 0.07, wet: 0.5 }));
-      s.bell(NOTE.C5, 0.38, 0.9, 0.07, 0.4);
-    },
-    B: (s) => { s.tone(130.81, 0, 0.27, { to: NOTE.C5, glide: 0.25, vol: 0.14, type: 'triangle', lp: 2000 }); s.brass([NOTE.C4, NOTE.G4, NOTE.C5], 0.25, 0.35, 0.05); }, // kurz und tief, mit Bläserstoß
-    C: (s) => { s.tone(NOTE.C4, 0, 0.32, { to: NOTE.C5, glide: 0.3, vol: 0.12 }); [NOTE.C5, NOTE.E5, NOTE.G5].forEach((f, i) => s.pluck(f, 0.3 + i * 0.03, 1.4, 0.25)); }, // mit gezupftem Akkord
+    now: (s) => s.sample('joker'),
   },
 };
 /** Für Tests: einen Effekt in einen beliebigen Ausgang rendern. */

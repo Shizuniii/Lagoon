@@ -2,7 +2,7 @@
 // Strategie: immer zuerst frisch aus dem Netz (damit Updates sofort ankommen),
 // nur wenn das nicht geht, die gespeicherte Version.
 
-const CACHE = 'spieleabend-2.10.0';
+const CACHE = 'spieleabend-2.11.0';
 const ASSETS = [
   './',
   './index.html',
@@ -27,6 +27,9 @@ const ASSETS = [
   './core/music.js',
   './core/music-ui.js',
   './music/tracks.js',
+  './sfx/countdown.mp3',
+  './sfx/buzz.mp3',
+  './sfx/joker.mp3',
   './vendor/firebase.js',
   './manifest.webmanifest',
   './fonts/bricolage-latin.woff2',
@@ -63,7 +66,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Firebase & Co. nicht anfassen
   // Video und Ton lädt der Browser selbst (in Stücken) – sonst spielt Safari sie nicht ab.
-  if (req.headers.has('range') || /\.(mp4|webm|mp3|m4a|wav|ogg)$/i.test(url.pathname)) return;
+  // Ausnahme: die kurzen Effekte (sfx/) holt die App am Stück – die bleiben auch offline da.
+  if (req.headers.has('range') || (/\.(mp4|webm|mp3|m4a|wav|ogg)$/i.test(url.pathname) && !url.pathname.includes('/sfx/'))) return;
 
   event.respondWith(
     (async () => {

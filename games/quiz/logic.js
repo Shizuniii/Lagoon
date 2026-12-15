@@ -2337,26 +2337,50 @@ export function musicSlot(st) {
   }
 }
 
+const round1 = (x) => Math.round(x * 10) / 10;
+
 /**
  * Musik-Uhr im Spielstand: wie lange jeder Moment schon Musik hatte. Daraus rechnen alle
  * Geräte dasselbe Stück an derselben Stelle aus – ohne dass Musik selbst übertragen wird.
- * mus = { s: Moment seit `at` (Serverzeit), acc: { Moment: Sekunden davor } }.
- * Die Uhr läuft immer vom aktuellen Stand weiter (auch beim Rückgängigmachen).
+ * mus = { s: Moment seit `at` (Serverzeit), acc: { Moment: Sekunden davor },
+ *         p: wer für alle pausiert hat (dann steht die Uhr), r: Zähler bewusster Änderungen }.
+ * Die Uhr läuft vom aktuellen Stand weiter – auch beim Rückgängigmachen. Nur eine bewusste
+ * Änderung (Pause/Weiter, höherer Zähler r) ersetzt sie.
  */
 export function musicClock(prev, next, now) {
   if (!next) return next;
   const to = musicSlot(next);
-  const m = (prev && prev.mus) || next.mus || null;
+  const pm = prev && prev.mus;
+  const nm = next.mus;
+  const m = pm && nm && (nm.r || 0) > (pm.r || 0) ? nm : pm || nm || null;
   if (m && m.s === to && Number.isFinite(m.at)) return next.mus === m ? next : { ...next, mus: m };
   const acc = { ...((m && m.acc) || {}) };
-  if (m && m.s && Number.isFinite(m.at)) acc[m.s] = Math.round(((acc[m.s] || 0) + Math.max(0, (now - m.at) / 1000)) * 10) / 10;
-  return { ...next, mus: { s: to, at: now, acc } };
+  if (m && m.s && Number.isFinite(m.at) && !m.p) acc[m.s] = round1((acc[m.s] || 0) + Math.max(0, (now - m.at) / 1000));
+  const keep = m ? { ...(m.p ? { p: m.p } : {}), ...(m.r ? { r: m.r } : {}) } : {};
+  return { ...next, mus: { s: to, at: now, acc, ...keep } };
 }
 
-/** Gemeinsame Stelle (Sekunden) im aktuellen Moment – oder null, wenn die Uhr fehlt. */
+
+/** Musik für alle anhalten (on) oder weiterlaufen lassen – die Uhr steht so lange still. */
+export function musicHold(st, on, now, by) {
+  const m = st && st.mus;
+  if (!m || !!m.p === !!on) return st;
+  const r = (m.r || 0) + 1;
+  if (on) {
+    const acc = { ...(m.acc || {}) };
+    if (m.s && Number.isFinite(m.at)) acc[m.s] = round1((acc[m.s] || 0) + Math.max(0, (now - m.at) / 1000));
+    return { ...st, mus: { s: m.s, at: now, acc, p: by || true, r } };
+  }
+  const rest = { ...m };
+  delete rest.p;
+  return { ...st, mus: { ...rest, at: now, r } };
+}
+
+/** Gemeinsame Stelle (Sekunden) im aktuellen Moment – oder null, wenn die Uhr fehlt. Bei Pause steht sie. */
 export function musicPos(st, now) {
   const m = st && st.mus;
   const slot = musicSlot(st || {});
   if (!m || !slot || m.s !== slot || !Number.isFinite(m.at)) return null;
-  return ((m.acc && m.acc[slot]) || 0) + Math.max(0, (now - m.at) / 1000);
+  const base = (m.acc && m.acc[slot]) || 0;
+  return m.p ? base : base + Math.max(0, (now - m.at) / 1000);
 }

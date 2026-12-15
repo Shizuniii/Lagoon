@@ -1,17 +1,20 @@
 // core/music-ui.js – alles, was man von der Musik sieht:
-//  • die kleine Leiste oben („läuft gerade“ + Überspringen), aufklappbar mit Lautstärke,
-//    „für mich aus“ und „als Nächstes“,
+//  • die kleine Leiste oben („läuft gerade“ + Überspringen), aufklappbar mit Pause, Lautstärke,
+//    „für mich aus“, „als Nächstes“ und „wieder mit allen hören“ / „alle zurückholen“,
 //  • das Fenster „Musik & Töne“ (Einstellungen) und „Musik und Effekte anhören“.
 // Das Abspielen selbst steht in core/music.js; hier wird nur angezeigt und weitergereicht.
 
-import { ICON, esc, store, openSheet, toast, applyAudioPrefs, soundPref, unlockAudio, FX, playFx, sound } from './ui.js';
+import { ICON, esc, store, openSheet, toast, applyAudioPrefs, soundPref, unlockAudio, FX, SAMPLES, playFx, sound } from './ui.js';
 import { isPermissionError } from './backend.js';
 import { SLOTS, SLOT_LEVEL, TRACKS } from '../music/tracks.js';
-import { tracksOf, nowPlaying, onMusicChange, skipTrack, refreshMusic, previewTrack, stopPreview, previewId } from './music.js';
+import { tracksOf, nowPlaying, onMusicChange, skipTrack, togglePause, rejoinMusic, regroupMusic, refreshMusic, previewTrack, stopPreview, previewId } from './music.js';
 
 const SVG = {
   disc: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 5.6a6.4 6.4 0 0 1 6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".6"/></svg>',
   skip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 6.2v11.6L13.6 12zM12.5 6.2v11.6L20.6 12z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5.5" width="4" height="13" rx="1.2" fill="currentColor"/><rect x="13.5" y="5.5" width="4" height="13" rx="1.2" fill="currentColor"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8L18.4 12z" fill="currentColor"/></svg>',
+  group: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2" fill="currentColor"/><circle cx="16.5" cy="9.5" r="2.6" fill="currentColor" opacity=".7"/><path d="M3 19c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2zM14.6 14.2c2.9-.4 5.6 1 6.4 4.8h-4.6" fill="currentColor"/></svg>',
   volume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
@@ -21,31 +24,68 @@ const mmss = (sec) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+// ---------- Was man gerade tun darf ----------
+// Wer den Raum leitet (Quizwand: Host, Wer bin ich: Admin), steuert für alle. Alle anderen
+// überspringen und pausieren nur für sich – ab dann hören sie für sich, bis sie zurückkommen.
+
+/** Für alle? (Raumleitung und gemeinsame Uhr) */
+const forAll = (np) => np.lead && np.shared;
+
+/** Darf jetzt übersprungen werden? (Nicht, wenn gar nichts läuft oder die Leitung angehalten hat.) */
+const canSkip = (np) => np.canSkip && ['playing', 'loading', 'mypause'].includes(np.state);
+
+/** Darf jetzt pausiert / weitergespielt werden? Bei „für alle angehalten“ nur die Leitung. */
+const canPause = (np) => ['playing', 'loading', 'mypause', 'duck'].includes(np.state) || (np.state === 'held' && forAll(np));
+
+function skipLabel(np) {
+  if (!np.shared) return { text: 'Überspringen', aria: 'Stück überspringen' };
+  return forAll(np)
+    ? { text: 'Für alle überspringen', aria: 'Stück überspringen – für alle im Raum' }
+    : { text: 'Für mich überspringen', aria: 'Stück überspringen – nur für dich' };
+}
+
+function pauseLabel(np) {
+  if (forAll(np)) return np.state === 'held' ? { icon: SVG.play, text: 'Für alle weiter' } : { icon: SVG.pause, text: 'Für alle pausieren' };
+  if (np.state === 'mypause') return { icon: SVG.play, text: 'Weiter' };
+  return { icon: SVG.pause, text: np.shared ? 'Für mich pausieren' : 'Pause' };
+}
+
+const STATE_TEXT = {
+  duck: 'Pause, solange die Frage etwas abspielt',
+  held: 'von der Spielleitung für alle angehalten',
+  mypause: 'für dich angehalten',
+  preview: 'Pause zum Probehören',
+};
+
 // ---------- Leiste oben ----------
 
 let panel = null; // aufgeklapptes Fenster der Leiste
 let tick = null;
-let skipping = false;
+let busy = false; // Befehl für alle wird gerade gespeichert
 
-const pillKey = (np) => (np ? [np.slot, np.state, np.track ? np.track.id : '', np.canSkip, !!panel, skipping].join('|') : '');
+const pillKey = (np) => (np ? [np.slot, np.state, np.track ? np.track.id : '', canSkip(np), forAll(np), np.solo, !!panel, busy].join('|') : '');
 
 function pillHTML(np) {
   const off = np.state === 'off';
   const name = off ? 'Musik aus' : np.track ? np.track.title : SLOTS[np.slot];
-  const extra = np.state === 'paused' ? ' – Pause, solange die Frage etwas abspielt' : np.state === 'preview' ? ' – Pause zum Probehören' : '';
-  const aria = off ? 'Musik ist für dich aus. Öffnen' : `Läuft gerade: ${name}${np.track ? ` von ${np.track.artist}` : ''}${extra}. Mehr anzeigen`;
+  const extra = [STATE_TEXT[np.state], np.solo && np.shared ? 'du hörst gerade für dich' : ''].filter(Boolean).join(', ');
+  const aria = off ? 'Musik ist für dich aus. Öffnen' : `Läuft gerade: ${name}${np.track ? ` von ${np.track.artist}` : ''}${extra ? ` – ${extra}` : ''}. Mehr anzeigen`;
+  const sk = skipLabel(np);
   const skip =
-    np.canSkip && !off
-      ? `<button class="np-skip" type="button" data-action="np-skip" aria-label="Stück überspringen – für alle im Raum" title="Überspringen (für alle)"${skipping ? ' disabled' : ''}>${SVG.skip}</button>`
+    canSkip(np) && !off
+      ? `<button class="np-skip" type="button" data-action="np-skip" aria-label="${esc(sk.aria)}" title="${esc(sk.text)}"${busy ? ' disabled' : ''}>${SVG.skip}</button>`
       : '';
+  const badge = np.solo && np.shared && !off ? '<span class="np-badge" aria-hidden="true">für dich</span>' : '';
   return `<button class="np-main" type="button" data-action="np-open" aria-haspopup="dialog" aria-expanded="${!!panel}" aria-label="${esc(aria)}" title="${esc(name)}">
-      <span class="np-disc">${off ? SVG.mute : SVG.disc}</span><span class="np-title">${esc(name)}</span></button>${skip}`;
+      <span class="np-disc">${off ? SVG.mute : SVG.disc}</span><span class="np-title">${esc(name)}</span>${badge}</button>${skip}`;
 }
+
+const pillClass = (np) => (np ? `np np-${np.state}${np.solo && np.shared ? ' np-solo' : ''}` : 'np');
 
 /** Platz für die Leiste in der Kopfzeile (wird nach jedem Zeichnen und bei jedem Wechsel aufgefrischt). */
 export function musicWidgetHTML() {
   const np = nowPlaying();
-  return `<div class="np${np ? ` np-${np.state}` : ''}" data-np data-k="${esc(pillKey(np))}"${np ? '' : ' hidden'}>${np ? pillHTML(np) : ''}</div>`;
+  return `<div class="${pillClass(np)}" data-np data-k="${esc(pillKey(np))}"${np ? '' : ' hidden'}>${np ? pillHTML(np) : ''}</div>`;
 }
 
 export function syncMusicWidget() {
@@ -55,7 +95,7 @@ export function syncMusicWidget() {
     el.hidden = !np;
     if (el.dataset.k === key) return;
     el.dataset.k = key;
-    el.className = np ? `np np-${np.state}` : 'np';
+    el.className = pillClass(np);
     el.innerHTML = np ? pillHTML(np) : '';
   });
   if (!np) closePanel();
@@ -64,22 +104,27 @@ export function syncMusicWidget() {
 
 onMusicChange(syncMusicWidget);
 
-/** Überspringen – mit gemeinsamer Uhr für alle im Raum. */
-export async function skipMusic() {
-  if (skipping) return;
-  skipping = true;
+/** Befehl ausführen; was für alle gilt, wird gespeichert (kann an fehlenden Regeln scheitern). */
+async function run(fn, none, fail) {
+  if (busy) return;
+  busy = true;
   syncMusicWidget();
   unlockAudio();
   try {
-    if (!(await skipTrack())) toast('Hier gibt es gerade nichts zu überspringen.');
+    if (!(await fn())) toast(none);
   } catch (err) {
-    console.warn('Überspringen fehlgeschlagen', err);
-    toast(isPermissionError(err) ? 'Überspringen geht erst, wenn die neuen Firebase-Regeln drin sind.' : 'Überspringen hat nicht geklappt.');
+    console.warn(fail, err);
+    toast(isPermissionError(err) ? 'Das geht erst, wenn die neuen Firebase-Regeln drin sind.' : fail);
   } finally {
-    skipping = false;
+    busy = false;
     syncMusicWidget();
   }
 }
+
+/** Überspringen – für alle (Raumleitung) oder nur für sich. */
+export const skipMusic = () => run(skipTrack, 'Hier gibt es gerade nichts zu überspringen.', 'Überspringen hat nicht geklappt.');
+const pauseMusic = () => run(togglePause, 'Hier läuft gerade keine Musik.', 'Pause hat nicht geklappt.');
+const regroup = () => run(regroupMusic, 'Zurückholen geht nur für die Spielleitung.', 'Zurückholen hat nicht geklappt.');
 
 export function toggleMusicPanel() {
   if (panel) closePanel(true);
@@ -93,7 +138,12 @@ function panelSkeleton() {
     <div class="np-bar" aria-hidden="true"><span data-p="bar"></span></div>
     <p class="np-next" data-p="next"></p>
     <div class="np-ctrls">
-      <button class="btn secondary" type="button" data-np-act="skip">${SVG.skip} Überspringen</button>
+      <button class="btn secondary" type="button" data-np-act="skip"></button>
+      <button class="btn secondary" type="button" data-np-act="pause"></button>
+    </div>
+    <div class="np-ctrls">
+      <button class="btn primary" type="button" data-np-act="rejoin">${SVG.group} Wieder mit allen hören</button>
+      <button class="btn secondary" type="button" data-np-act="regroup">${SVG.group} Alle zurückholen</button>
       <button class="btn ghost" type="button" data-np-act="mute"></button>
     </div>
     <label class="np-vol"><span class="np-vol-icon">${SVG.volume}</span>
@@ -109,36 +159,54 @@ function setText(sel, text) {
   return el;
 }
 
+/** Knopf nur neu beschriften, wenn sich etwas ändert (sonst springt der Fokus). */
+function setBtn(act, show, html, disabled = false) {
+  const btn = panel && panel.querySelector(`[data-np-act="${act}"]`);
+  if (!btn) return;
+  btn.hidden = !show;
+  btn.disabled = disabled;
+  if (html != null && btn.dataset.k !== html) {
+    btn.dataset.k = html;
+    btn.innerHTML = html;
+  }
+}
+
+function hintText(np) {
+  if (!np.shared) return 'Lautstärke und „Für mich aus“ gelten nur für dich.';
+  if (forAll(np)) return 'Du leitest den Raum: Überspringen und Pause gelten für alle. „Alle zurückholen“ holt alle dazu, die gerade für sich hören. Lautstärke und „Für mich aus“ gelten nur für dich.';
+  if (np.solo) return 'Du hörst gerade für dich. „Wieder mit allen hören“ bringt dich zur gemeinsamen Stelle zurück.';
+  return 'Alle hören dasselbe. Überspringen und Pause gelten nur für dich – danach hörst du für dich. Für alle steuert nur die Spielleitung.';
+}
+
 function updatePanel(np = nowPlaying()) {
   if (!panel) return;
   if (!np) return closePanel();
-  panel.className = `np-panel np-${np.state}`;
+  panel.className = `np-panel np-${np.state}${np.solo && np.shared ? ' np-solo' : ''}`;
   const off = np.state === 'off';
   const t = np.track;
   setText('title', off ? 'Musik ist für dich aus' : t ? t.title : '–');
   setText('artist', t ? t.artist : '');
-  setText('slot', `${SLOTS[np.slot]}${SLOT_LEVEL[np.slot] < 0.7 ? ' · leiser' : ''}${np.state === 'paused' ? ' · Pause (Frage spielt etwas ab)' : ''}`);
+  const status = [SLOTS[np.slot], SLOT_LEVEL[np.slot] < 0.7 ? 'leiser' : '', STATE_TEXT[np.state] || '', np.solo && np.shared ? 'für dich' : '']
+    .filter(Boolean)
+    .join(' · ');
+  setText('slot', status);
   setText('time', t ? `${mmss(np.t)} / ${mmss(t.dur)}` : '');
   const bar = panel.querySelector('[data-p="bar"]');
   if (bar) bar.style.width = `${t ? Math.min(100, Math.max(0, (np.t / t.dur) * 100)).toFixed(1) : 0}%`;
   const next = setText('next', np.next ? `Als Nächstes: ${np.next.title} – ${np.next.artist}` : '');
   if (next) next.hidden = !np.next;
-  const skip = panel.querySelector('[data-np-act="skip"]');
-  if (skip) {
-    skip.hidden = !np.canSkip || off;
-    skip.disabled = skipping;
-  }
-  const mute = panel.querySelector('[data-np-act="mute"]');
-  const muteHTML = off ? `${SVG.volume} Musik an` : `${SVG.mute} Für mich aus`;
-  if (mute && mute.dataset.k !== String(off)) {
-    mute.dataset.k = String(off);
-    mute.innerHTML = muteHTML;
-  }
+  const sk = skipLabel(np);
+  setBtn('skip', canSkip(np) && !off, `${SVG.skip} ${esc(sk.text)}`, busy);
+  const pl = pauseLabel(np);
+  setBtn('pause', canPause(np) && !off, `${pl.icon} ${esc(pl.text)}`, busy);
+  setBtn('rejoin', np.shared && !np.lead && np.solo, null, busy);
+  setBtn('regroup', forAll(np), null, busy);
+  setBtn('mute', true, off ? `${SVG.volume} Musik an` : `${SVG.mute} Für mich aus`);
   const range = panel.querySelector('[data-np-vol]');
   const v = soundPref('musicLevel');
   if (range && document.activeElement !== range && Number(range.value) !== v) range.value = String(v);
   setText('vol', `${v} %`);
-  setText('hint', np.shared ? 'Überspringen gilt für alle im Raum. Lautstärke und „Für mich aus“ nur für dich.' : 'Lautstärke und „Für mich aus“ gelten nur für dich.');
+  setText('hint', hintText(np));
 }
 
 function place() {
@@ -154,6 +222,12 @@ function onPanelClick(e) {
   if (!btn || btn.disabled) return;
   const act = btn.dataset.npAct;
   if (act === 'skip') skipMusic();
+  if (act === 'pause') pauseMusic();
+  if (act === 'rejoin') {
+    unlockAudio();
+    rejoinMusic();
+  }
+  if (act === 'regroup') regroup();
   if (act === 'mute') {
     store.set('music', !soundPref('music'));
     unlockAudio();
@@ -241,7 +315,7 @@ export function openSoundSettings() {
     body: `<div class="stack-tight sound-set">
         ${switchHTML('music', 'Musik')}
         ${rangeHTML('musicLevel', 'Lautstärke Musik')}
-        <p class="muted small">Alle hören dasselbe Stück an derselben Stelle – nur die Lautstärke stellt jede Person selbst ein. Bei Fragen läuft die Musik leiser; spielt eine Frage ein Video oder einen Ton ab, macht sie Pause.</p>
+        <p class="muted small">Alle hören dasselbe Stück an derselben Stelle. Für alle überspringen oder anhalten kann nur die Spielleitung – wer sonst überspringt oder anhält, hört ab dann für sich. Lautstärke und „Musik“ stellt jede Person selbst ein. Bei Fragen läuft die Musik leiser; spielt eine Frage ein Video oder einen Ton ab, macht sie Pause.</p>
         <hr>
         ${switchHTML('sound', 'Effekte', 'z. B. wenn du dran bist oder gebuzzert hast')}
         ${rangeHTML('sfxLevel', 'Lautstärke Effekte')}
@@ -298,23 +372,31 @@ function listenHTML() {
     })
     .join('');
   const fx = Object.entries(FX)
-    .map(
-      ([kind, set]) => `<li class="fx-row"><span>${esc(set.label)}</span><div class="fx-btns">${['now', 'A', 'B', 'C']
-        .filter((v) => set[v])
-        .map((v) => `<button class="btn ${v === 'now' ? 'ghost' : 'secondary'}" data-sa="fx" data-k="${kind}" data-v="${v}">${v === 'now' ? 'Jetzt' : v}</button>`)
-        .join('')}</div></li>`
-    )
+    .map(([kind, set]) => {
+      const vars = ['now', 'A', 'B', 'C'].filter((v) => set[v]);
+      const btns =
+        vars.length === 1
+          ? `<button class="btn secondary" data-sa="fx" data-k="${kind}" data-v="now" aria-label="${esc(set.label)} anhören">${ICON.play} Anhören</button>`
+          : vars.map((v) => `<button class="btn ${v === 'now' ? 'ghost' : 'secondary'}" data-sa="fx" data-k="${kind}" data-v="${v}">${v === 'now' ? 'Jetzt' : v}</button>`).join('');
+      return `<li class="fx-row"><span>${esc(set.label)}</span><div class="fx-btns">${btns}</div></li>`;
+    })
     .join('');
+  const hasVariants = Object.values(FX).some((set) => set.A);
   const credits = TRACKS.filter((t) => t.credit)
     .map((t) => `<li>${esc(t.credit)}</li>`)
+    .join('');
+  const sfxCredits = Object.values(SAMPLES)
+    .map((x) => `<li>${esc(x.credit)}</li>`)
     .join('');
   return `<div class="stack listen">
     ${slots}
     <section class="stack-tight"><h3>Effekte</h3>
-      <p class="muted small">„Jetzt“ ist der Ton, der gerade im Spiel läuft. A, B und C sind neue Vorschläge.</p>
+      ${hasVariants ? '<p class="muted small">„Jetzt“ ist der Ton, der gerade im Spiel läuft. A, B und C sind neue Vorschläge.</p>' : ''}
       <ul class="fx-list">${fx}</ul></section>
     <section class="stack-tight credits"><h3>Musik von</h3><ul>${credits}</ul>
-      <p class="muted small">HoliznaCC0, gilzoide und burabotti: gemeinfrei (CC0). Melodigne, Music_For_Videos, PaoloArgento, Franzian-Deo, Sonican und NiKneT_Art: Pixabay-Lizenz (pixabay.com).</p></section>
+      <p class="muted small">HoliznaCC0, gilzoide und burabotti: gemeinfrei (CC0). Melodigne, Music_For_Videos, PaoloArgento, Franzian-Deo, Sonican und NiKneT_Art: Pixabay-Lizenz (pixabay.com).</p>
+      <h3>Effekte von</h3><ul>${sfxCredits}</ul>
+      <p class="muted small">Pixabay-Lizenz (pixabay.com). Die übrigen Töne sind im Spiel gebaut.</p></section>
   </div>`;
 }
 

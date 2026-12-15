@@ -3,15 +3,20 @@
 //
 // Jeder Spielmoment (Lobby, Board, Frage …) hat eine eigene Playlist (music/tracks.js).
 // Wechselt der Moment, blendet die Musik weich über. Kommt man zu einem Moment zurück,
-// geht dessen Stück dort weiter, wo es aufgehört hat – so hört man nicht ständig denselben
-// Anfang. Läuft bei einer Frage ein Video oder Ton, macht die Musik Pause.
+// geht dessen Stück dort weiter, wo es aufgehört hat. Läuft bei einer Frage ein Video oder
+// Ton, macht die Musik Pause.
 //
-// Gleich bei allen: Das Spiel liefert die gemeinsame Stelle (wie lange der Moment schon
-// Musik hatte) und den Raum. Daraus und aus einer festen, je Raum gemischten Reihenfolge
-// rechnet jedes Gerät selbst aus, welches Stück an welcher Stelle läuft (locate).
-// Überspringen kürzt das laufende Stück auf der gemeinsamen Zeitleiste – das sieht jedes
-// Gerät im Raum (rooms/<id>/music/skips) und wechselt mit. Lautstärke, Aus und Pause
-// bleiben pro Gerät; wer die Musik wieder anmacht, steigt an der gemeinsamen Stelle ein.
+// Gemeinsam hören: Das Spiel liefert die gemeinsame Stelle (wie lange der Moment schon
+// Musik hatte – während einer Pause für alle steht sie still) und den Raum. Daraus und aus
+// einer festen, je Raum gemischten Reihenfolge rechnet jedes Gerät selbst aus, welches Stück
+// an welcher Stelle läuft (locate). Wer den Raum leitet, steuert für alle: Überspringen kürzt
+// das laufende Stück auf der gemeinsamen Zeitleiste (rooms/<id>/music/skips), Pause hält die
+// gemeinsame Stelle an, „alle zurückholen“ holt alle wieder dazu (rooms/<id>/music/epoch).
+//
+// Für sich hören: Überspringt oder pausiert jemand anderes, gilt das nur für diese Person –
+// ab dann folgt sie ihrer eigenen Zeitleiste (gleiche Reihenfolge, eigene Stelle, eigenes
+// Überspringen), bis sie wieder zu den anderen wechselt oder zurückgeholt wird.
+// Lautstärke und „für mich aus“ gelten immer nur auf dem eigenen Gerät.
 //
 // Ohne gemeinsame Stelle (z. B. Räume von vor dem Update) spielt jedes Gerät für sich:
 // eigene gemischte Reihenfolge, Weiterspielen über eine lokale Merkliste.
@@ -25,7 +30,7 @@ export const XFADE = 1.5; // Sekunden: Überblenden am Ende eines Stücks
 const SKIP_FADE = 0.5; // Sekunden: schneller Wechsel nach dem Überspringen
 const MEMORY_MS = 20 * 60 * 1000; // so lange merkt sich ein Moment (ohne gemeinsame Uhr), wo sein Stück stand
 const SETTLE_MS = 150; // kurze Zwischenstände (z. B. Erklärung zu → Frage auf) nicht anspielen
-const DRIFT_MAX = 2.5; // Sekunden: weicht ein Gerät weiter von der gemeinsamen Stelle ab, wird nachgestellt
+const DRIFT_MAX = 2.5; // Sekunden: weicht ein Gerät weiter von seiner Stelle ab, wird nachgestellt
 const MAX_CYCLES = 5000; // so viele gemischte Runden je Moment werden gemerkt
 
 const byId = new Map(TRACKS.map((t) => [t.id, t]));
@@ -83,7 +88,7 @@ function cycleOrder(list, seed, cycle) {
   return runs[c];
 }
 
-/** So lange zählt ein Stück auf der gemeinsamen Zeitleiste – das nächste blendet schon XFADE vor dem Ende ein. */
+/** So lange zählt ein Stück auf der Zeitleiste – das nächste blendet schon XFADE vor dem Ende ein. */
 export const slotLen = (t) => Math.max(5, t.dur - XFADE);
 
 /** Die Stücke einer Runde mit ihrer Länge auf der Zeitleiste (übersprungene enden früher). */
@@ -97,9 +102,9 @@ function cycleItems(list, seed, c, cuts) {
 }
 
 /**
- * Welches Stück an der gemeinsamen Stelle `pos` (Sekunden Musik in diesem Moment) läuft.
+ * Welches Stück an Stelle `pos` (Sekunden Musik in diesem Moment) läuft.
  * cuts: { key: Sekunden } – übersprungene Stücke enden an dieser Stelle.
- * → { id, key („Runde:Platz“), offset (Sekunden im Stück), start (gemeinsame Stelle, an der es anfing), len }
+ * → { id, key („Runde:Platz“), offset (Sekunden im Stück), start (Stelle, an der es anfing), len }
  */
 export function locate(list, seed, pos, cuts = null) {
   if (!list.length || !Number.isFinite(pos)) return null;
@@ -133,7 +138,7 @@ export function locate(list, seed, pos, cuts = null) {
   return null;
 }
 
-/** Titel des Stücks an Platz `key` („Runde:Platz“) der gemeinsamen Reihenfolge. */
+/** Titel des Stücks an Platz `key` („Runde:Platz“) der Reihenfolge eines Raums. */
 function titleAt(slot, seed, key) {
   const [c, i] = key.split(':').map(Number);
   const list = tracksOf(slot);
@@ -159,15 +164,25 @@ const S = {
   pos: {}, // ohne gemeinsame Uhr: je Moment { id, t, at } – wo es weitergeht
   bad: new Set(), // Stücke, die nicht laden
   preview: null, // Probehören: { id, deck }
-  sync: null, // gemeinsame Stelle: { slot, seed, pos, perf, cuts }
-  skipSeen: { room: null, primed: new Set(), seen: new Set() }, // welches Überspringen schon gemeldet ist
+  sync: null, // gemeinsame Stelle: { slot, seed, pos, perf, cuts, still }
+  room: null, // Raum der letzten Meldung (Wechsel erkennen)
+  lead: false, // ich leite den Raum: Überspringen, Pause, Zurückholen gelten für alle
+  held: false, // vom Raumleiter für alle pausiert
+  epoch: 0, // Zähler für „alle zurückholen“
+  solo: null, // ich höre für mich: { slots: { [Moment]: { offset, cuts, frozen } } }
+  myPause: false, // ich habe für mich pausiert
+  skipSeen: { primed: new Set(), seen: new Set() }, // welches Überspringen schon gemeldet ist
   settle: null,
   log: [], // die letzten Wechsel (für die Fehlersuche)
 };
 
-const cfg = { me: () => null, requestSkip: null, onSkipped: null };
+const cfg = { me: () => null, requestSkip: null, requestPause: null, requestRegroup: null, notify: null };
 
-/** Die App gibt hier an, wie Überspringen gespeichert und angezeigt wird. */
+/**
+ * Die App gibt hier an, wie die Befehle für alle gespeichert werden und wie Meldungen
+ * erscheinen: requestSkip(slot, key, cut), requestPause(on), requestRegroup(),
+ * notify({ type: 'skip' | 'pause' | 'resume' | 'regroup', by, title }).
+ */
 export function configureMusic(options) {
   Object.assign(cfg, options);
 }
@@ -187,6 +202,7 @@ function changed() {
     listeners.forEach((fn) => fn());
   });
 }
+const tell = (msg) => cfg.notify && cfg.notify(msg);
 
 function note(s) {
   S.log.push(`${Math.round(performance.now())} ${s}`);
@@ -196,10 +212,38 @@ function note(s) {
 /** Gemeinsame Stelle jetzt (Sekunden Musik im aktuellen Moment) – oder null ohne Musik-Uhr. */
 function sharedPos() {
   const y = S.sync;
-  return y ? y.pos + (performance.now() - y.perf) / 1000 : null;
+  if (!y) return null;
+  return y.still ? y.pos : y.pos + (performance.now() - y.perf) / 1000; // für alle angehalten: Stelle steht
 }
 const syncFor = (slot) => (S.sync && S.sync.slot === slot ? S.sync : null);
 const level = (slot) => (SLOT_LEVEL[slot] == null ? 1 : SLOT_LEVEL[slot]);
+
+/** Eigene Zeitleiste eines Moments (beim ersten Mal: Stand der gemeinsamen übernehmen). */
+function soloSlot(slot, y) {
+  const all = S.solo.slots;
+  return all[slot] || (all[slot] = { offset: 0, cuts: { ...y.cuts }, frozen: null });
+}
+
+/** Nach dem eigenen „Weiter“: angehaltene Stelle wieder laufen lassen. */
+function thaw(slot) {
+  const y = syncFor(slot);
+  const so = S.solo && y && S.solo.slots[slot];
+  if (!so || so.frozen == null || S.myPause) return;
+  so.offset = so.frozen - sharedPos();
+  so.frozen = null;
+}
+
+/**
+ * Die Zeitleiste, der dieses Gerät folgt: die gemeinsame – oder nach eigenem Überspringen
+ * oder Pausieren die eigene. → { seed, cuts, pos, solo } oder null (keine gemeinsame Uhr).
+ */
+function timeline(slot) {
+  const y = syncFor(slot);
+  if (!y) return null;
+  if (!S.solo) return { seed: y.seed, cuts: y.cuts, pos: sharedPos(), solo: false };
+  const so = soloSlot(slot, y);
+  return { seed: y.seed, cuts: so.cuts, pos: so.frozen != null ? so.frozen : sharedPos() + so.offset, solo: true };
+}
 
 /** Ohne gemeinsame Uhr: nächstes Stück der eigenen Reihenfolge. */
 function nextId(slot) {
@@ -233,10 +277,11 @@ function makeDeck(b) {
   b.ctx.createMediaElementSource(el).connect(gain).connect(b.music);
   const d = { el, gain, ctx: b.ctx, slot: null, id: null, token: 0, idle: true, ending: false, pending: null, loc: null, aligned: false };
   el.addEventListener('playing', () => {
-    // Laden hat gedauert: auf die gemeinsame Stelle vorspulen, solange noch leise
-    if (d === S.active && d.loc && !d.aligned && syncFor(d.slot)) {
+    // Laden hat gedauert: auf die richtige Stelle vorspulen, solange noch leise
+    const tl = d === S.active && d.loc && !d.aligned ? timeline(d.slot) : null;
+    if (tl) {
       d.aligned = true;
-      const exp = sharedPos() - d.loc.start;
+      const exp = tl.pos - d.loc.start;
       if (exp > 0 && Math.abs(el.currentTime - exp) > 0.3) el.currentTime = exp;
     }
     if (d.pending && d.pending.token === d.token) {
@@ -330,9 +375,10 @@ function stopDeck(d, sec, remember) {
   }, sec * 1000 + 80);
 }
 
-function startSynced(b, slot, loc, sec) {
-  const now = sharedPos();
-  const offset = Math.max(0, Math.min(now == null ? loc.offset : now - loc.start, byId.get(loc.id).dur - 0.5));
+/** Stück an der Stelle der Zeitleiste starten (bei loc.start + … – auch kurz bevor es dran ist). */
+function startAt(b, slot, loc, sec) {
+  const tl = timeline(slot);
+  const offset = Math.max(0, Math.min(tl ? tl.pos - loc.start : loc.offset, byId.get(loc.id).dur - 0.5));
   S.active = startDeck(b, slot, loc.id, offset, sec, level(slot));
   S.active.loc = loc;
 }
@@ -347,10 +393,10 @@ function advance(d, sec) {
   S.active = null;
   const b = audioBus();
   if (b) {
-    const y = syncFor(slot);
-    if (y && loc) {
-      const next = locate(tracksOf(slot), y.seed, loc.start + loc.len + 0.05, y.cuts);
-      if (next && !S.bad.has(next.id)) startSynced(b, slot, next, Math.min(0.6, sec + 0.1));
+    const tl = loc ? timeline(slot) : null;
+    if (tl) {
+      const next = locate(tracksOf(slot), tl.seed, loc.start + loc.len + 0.05, tl.cuts);
+      if (next && !S.bad.has(next.id)) startAt(b, slot, next, Math.min(0.6, sec + 0.1));
     } else {
       const id = nextId(slot);
       if (id) S.active = startDeck(b, slot, id, 0, Math.min(0.6, sec + 0.1), level(slot));
@@ -359,30 +405,29 @@ function advance(d, sec) {
   changed();
 }
 
-/** Läuft hier noch das gemeinsame Stück an der gemeinsamen Stelle? Sonst angleichen. */
+/** Läuft hier noch das richtige Stück an der richtigen Stelle? Sonst angleichen. */
 function checkSync() {
   const a = S.active;
-  const y = S.sync;
-  if (!y || !a || a.slot !== y.slot || a.ending || !a.loc) return;
-  const pos = sharedPos();
-  const loc = locate(tracksOf(y.slot), y.seed, pos, y.cuts);
+  const tl = a && a.loc && !a.ending ? timeline(a.slot) : null;
+  if (!tl) return;
+  const loc = locate(tracksOf(a.slot), tl.seed, tl.pos, tl.cuts);
   if (!loc) return;
   if (loc.key !== a.loc.key) {
-    if (a.loc.start > pos && a.loc.start - pos <= XFADE + 1) return; // nächstes Stück schon eingeblendet
-    const skipped = Number.isFinite(Number(y.cuts && y.cuts[a.loc.key]));
+    if (a.loc.start > tl.pos && a.loc.start - tl.pos <= XFADE + 1) return; // nächstes Stück schon eingeblendet
+    const skipped = Number.isFinite(Number(tl.cuts && tl.cuts[a.loc.key]));
     const end = a.loc.start + a.loc.len;
-    if (!skipped && pos >= end && pos - end < 1) return; // Stückende: der Übergang kommt gleich von selbst
+    if (!skipped && tl.pos >= end && tl.pos - end < 1) return; // Stückende: der Übergang kommt gleich von selbst
     note(`${skipped ? 'übersprungen' : 'anderes Stück dran'}: ${loc.id}`);
     stopDeck(a, skipped ? SKIP_FADE : FADE_OUT, false);
     S.active = null;
     const b = audioBus();
-    if (b && !S.bad.has(loc.id)) startSynced(b, y.slot, loc, skipped ? SKIP_FADE : FADE_IN);
+    if (b && !S.bad.has(loc.id)) startAt(b, a.slot, loc, skipped ? SKIP_FADE : FADE_IN);
     changed();
     return;
   }
-  if (a.aligned && !a.el.paused && a.el.readyState >= 2 && Math.abs(a.el.currentTime - (pos - loc.start)) > DRIFT_MAX) {
-    note(`nachgestellt ${a.el.currentTime.toFixed(1)} → ${(pos - loc.start).toFixed(1)}`);
-    a.el.currentTime = pos - loc.start;
+  if (a.aligned && !a.el.paused && a.el.readyState >= 2 && Math.abs(a.el.currentTime - (tl.pos - loc.start)) > DRIFT_MAX) {
+    note(`nachgestellt ${a.el.currentTime.toFixed(1)} → ${(tl.pos - loc.start).toFixed(1)}`);
+    a.el.currentTime = tl.pos - loc.start;
   }
 }
 
@@ -395,7 +440,8 @@ function apply() {
     S.active = null;
     S.ctx = b.ctx;
   }
-  const want = soundPref('music') && !S.preview && !S.duck ? S.want : null;
+  const want = soundPref('music') && !S.preview && !S.duck && !S.held && !S.myPause ? S.want : null;
+  if (want) thaw(want);
   const a = S.active;
   if (a && a.slot === want) {
     checkSync();
@@ -407,10 +453,10 @@ function apply() {
     changed();
   }
   if (!want) return;
-  const y = syncFor(want);
-  if (y) {
-    const loc = locate(tracksOf(want), y.seed, sharedPos(), y.cuts);
-    if (loc && !S.bad.has(loc.id)) startSynced(b, want, loc, FADE_IN);
+  const tl = timeline(want);
+  if (tl) {
+    const loc = locate(tracksOf(want), tl.seed, tl.pos, tl.cuts);
+    if (loc && !S.bad.has(loc.id)) startAt(b, want, loc, FADE_IN);
     return;
   }
   const mem = S.pos[want];
@@ -425,44 +471,85 @@ function apply() {
   if (id) S.active = startDeck(b, want, id, t, FADE_IN, level(want));
 }
 
+/** Zeitleiste gewechselt (z. B. zurück zu allen): sauber aus- und an der neuen Stelle einblenden. */
+function restart() {
+  const a = S.active;
+  if (a) {
+    stopDeck(a, FADE_OUT, false);
+    S.active = null;
+  }
+  apply();
+  changed();
+}
+
 onAudioUnlock(apply);
 
-/** Neues Überspringen im Raum melden (nicht das eigene, nicht was schon vor dem Betreten da war). */
+/** Neues Überspringen für alle melden (nicht das eigene, nicht was schon vor dem Betreten da war). */
 function noticeSkips(seed, slot, raw) {
   const w = S.skipSeen;
-  if (w.room !== seed) {
-    w.room = seed;
-    w.primed = new Set();
-    w.seen = new Set();
-  }
-  const keys = Object.keys(raw || {});
   const fresh = !w.primed.has(slot);
   w.primed.add(slot);
-  for (const k of keys) {
+  for (const k of Object.keys(raw || {})) {
     const id = `${slot}|${k}`;
     if (w.seen.has(id)) continue;
     w.seen.add(id);
     const by = raw[k] && raw[k].by;
-    if (!fresh && by && by !== cfg.me() && cfg.onSkipped) cfg.onSkipped({ by, title: titleAt(slot, seed, k) });
+    if (!fresh && !S.solo && by && by !== cfg.me()) tell({ type: 'skip', by, title: titleAt(slot, seed, k) });
   }
 }
 
 // ---------- Für das Spiel ----------
 
 /**
- * Welcher Moment gerade ist (vom Spiel). duck: Video/Ton der Frage läuft.
- * pos/seed: gemeinsame Stelle in Sekunden und Raum – dann hören alle dasselbe.
- * skips: Überspringen in diesem Moment ({ key: { cut, by } } aus rooms/<id>/music/skips/<Moment>).
+ * Welcher Moment gerade ist (vom Spiel und der App).
+ *  duck: Video/Ton der Frage läuft · pos/seed: gemeinsame Stelle in Sekunden und Raum
+ *  skips: Überspringen für alle in diesem Moment ({ key: { cut, by } })
+ *  paused/pausedBy: vom Raumleiter für alle pausiert · lead: ich leite den Raum
+ *  epoch: Zähler für „alle zurückholen“
  */
-export function setMusic(slot, { duck = false, pos = null, seed = null, skips = null } = {}) {
+export function setMusic(slot, { duck = false, pos = null, seed = null, skips = null, paused = false, pausedBy = null, lead = false, epoch = 0 } = {}) {
   const s = slot && SLOTS[slot] ? slot : null;
-  const synced = s && Number.isFinite(pos) && seed != null;
-  if (synced) noticeSkips(String(seed), s, skips);
+  const room = seed != null ? String(seed) : null;
+  const synced = !!s && Number.isFinite(pos) && room != null;
+  const ep = Number(epoch) || 0;
+  let again = false; // Zeitleiste gewechselt → neu einblenden
+  if (room !== S.room) {
+    // anderer Raum: wieder gemeinsam, nichts von vorher melden
+    S.room = room;
+    S.solo = null;
+    S.myPause = false;
+    S.held = !!paused;
+    S.epoch = ep;
+    S.skipSeen = { primed: new Set(), seen: new Set() };
+  }
+  S.lead = !!lead;
+  if (S.lead && (S.solo || S.myPause)) {
+    // wer leitet, hört immer mit allen (sonst würden „für alle“-Befehle an einem selbst vorbeigehen)
+    S.solo = null;
+    S.myPause = false;
+    again = true;
+  }
+  if (ep > S.epoch) {
+    S.epoch = ep;
+    if (S.solo || S.myPause) {
+      S.solo = null;
+      S.myPause = false;
+      again = true;
+      tell({ type: 'regroup' });
+    }
+  }
+  if (!!paused !== S.held) {
+    S.held = !!paused;
+    if (!S.lead) tell({ type: S.held ? 'pause' : 'resume', by: pausedBy });
+  }
+  if (synced) noticeSkips(room, s, skips);
   const cuts = {};
   if (synced && skips) for (const [k, v] of Object.entries(skips)) if (v && Number.isFinite(Number(v.cut))) cuts[k] = Number(v.cut);
-  S.sync = synced ? { slot: s, seed: String(seed), pos, perf: performance.now(), cuts } : null;
+  S.sync = synced ? { slot: s, seed: room, pos, perf: performance.now(), cuts, still: S.held } : null;
   if (s === S.want && !!duck === S.duck) {
-    if (!S.settle) apply(); // gleicher Moment: nur angleichen (oder nach einem Fehler neu starten)
+    if (again) restart();
+    else if (!S.settle) apply(); // gleicher Moment: nur angleichen (oder nach einem Fehler neu starten)
+    changed();
     return;
   }
   note(`moment ${s}${duck ? ' (Pause)' : ''}`);
@@ -471,7 +558,8 @@ export function setMusic(slot, { duck = false, pos = null, seed = null, skips = 
   clearTimeout(S.settle);
   S.settle = setTimeout(() => {
     S.settle = null;
-    apply();
+    if (again) restart();
+    else apply();
   }, SETTLE_MS);
   changed();
 }
@@ -482,23 +570,48 @@ export function refreshMusic() {
   changed();
 }
 
+// ---------- Steuern (Leiste oben) ----------
+
+/** Wer leitet und gemeinsam hört, steuert für alle. */
+const forAll = () => S.lead && !!syncFor(S.want);
+
+/** Ab jetzt für sich hören (gleiche Reihenfolge, eigene Stelle). */
+function separate() {
+  if (!S.solo) {
+    S.solo = { slots: {} };
+    note('ab jetzt für mich');
+  }
+}
+
 /**
- * Das laufende Stück überspringen. Mit gemeinsamer Uhr für alle im Raum (wird gespeichert),
- * sonst nur hier. → true, wenn übersprungen wurde.
+ * Überspringen. Wer leitet: für alle (wird gespeichert). Alle anderen: nur für sich – ab dann
+ * hören sie für sich. → true, wenn übersprungen wurde.
  */
 export async function skipTrack() {
   const slot = S.want;
   const list = slot ? tracksOf(slot) : [];
   if (list.length < 2) return false;
   const y = syncFor(slot);
-  if (y) {
+  if (y && forAll()) {
     if (!cfg.requestSkip) return false;
     const pos = sharedPos();
     const loc = locate(list, y.seed, pos, y.cuts);
     if (!loc) return false;
     S.skipSeen.seen.add(`${slot}|${loc.key}`); // eigenes Überspringen nicht ansagen
-    note(`überspringe ${loc.id}`);
+    note(`überspringe für alle ${loc.id}`);
     await cfg.requestSkip(slot, loc.key, Math.min(1000, Math.round(Math.max(0, pos - loc.start) * 10) / 10));
+    return true;
+  }
+  if (y) {
+    separate();
+    const so = soloSlot(slot, y);
+    const pos = so.frozen != null ? so.frozen : sharedPos() + so.offset;
+    const loc = locate(list, y.seed, pos, so.cuts);
+    if (!loc) return false;
+    so.cuts = { ...so.cuts, [loc.key]: Math.max(0, pos - loc.start) };
+    note(`überspringe für mich ${loc.id}`);
+    apply();
+    changed();
     return true;
   }
   const a = S.active;
@@ -507,29 +620,76 @@ export async function skipTrack() {
   return true;
 }
 
+/** Pause / Weiter. Wer leitet: für alle. Alle anderen: nur für sich (ab dann für sich). */
+export async function togglePause() {
+  const slot = S.want;
+  if (!slot) return false;
+  if (forAll()) {
+    if (!cfg.requestPause) return false;
+    note(S.held ? 'weiter für alle' : 'pause für alle');
+    await cfg.requestPause(!S.held);
+    return true;
+  }
+  if (S.myPause) {
+    S.myPause = false; // apply → thaw: an der angehaltenen Stelle weiter
+    note('weiter für mich');
+  } else {
+    const y = syncFor(slot);
+    if (y) {
+      separate();
+      const so = soloSlot(slot, y);
+      if (so.frozen == null) so.frozen = sharedPos() + so.offset;
+    }
+    S.myPause = true;
+    note('pause für mich');
+  }
+  apply();
+  changed();
+  return true;
+}
+
+/** Wieder mit allen hören (eigene Stelle und eigenes Überspringen vergessen). */
+export function rejoinMusic() {
+  if (!S.solo && !S.myPause) return;
+  S.solo = null;
+  S.myPause = false;
+  note('wieder mit allen');
+  restart();
+}
+
+/** Raumleiter: alle, die gerade für sich hören, wieder dazuholen. */
+export async function regroupMusic() {
+  if (!forAll() || !cfg.requestRegroup) return false;
+  await cfg.requestRegroup();
+  return true;
+}
+
 /**
  * Was gerade läuft – für die Anzeige.
- * state: 'playing' | 'loading' (startet gleich / Browser wartet auf einen Klick) | 'paused' (Video der Frage)
- *        | 'preview' (Probehören) | 'off' (Musik für dich aus)
+ * state: 'playing' | 'loading' (startet gleich / Browser wartet auf einen Klick)
+ *   | 'duck' (die Frage spielt etwas ab) | 'held' (für alle pausiert) | 'mypause' (für mich pausiert)
+ *   | 'preview' (Probehören) | 'off' (Musik für mich aus)
  */
 export function nowPlaying() {
   const slot = S.want;
   if (!slot) return null;
   const list = tracksOf(slot);
-  const y = syncFor(slot);
-  const loc = y ? locate(list, y.seed, sharedPos(), y.cuts) : null;
+  const tl = timeline(slot);
+  const loc = tl ? locate(list, tl.seed, tl.pos, tl.cuts) : null;
   const a = S.active && S.active.slot === slot ? S.active : null;
   const id = a ? a.id : loc ? loc.id : null;
   const track = id ? byId.get(id) : null;
   let next = null;
   if (loc) {
-    const n = locate(list, y.seed, loc.start + loc.len + 0.01, y.cuts);
+    const n = locate(list, tl.seed, loc.start + loc.len + 0.01, tl.cuts);
     next = n && n.id !== loc.id ? byId.get(n.id) : null;
   }
   let state = 'loading';
   if (!soundPref('music')) state = 'off';
   else if (S.preview) state = 'preview';
-  else if (S.duck) state = 'paused';
+  else if (S.held) state = 'held';
+  else if (S.myPause) state = 'mypause';
+  else if (S.duck) state = 'duck';
   else if (a && !a.el.paused && !a.pending) state = 'playing';
   return {
     slot,
@@ -538,7 +698,9 @@ export function nowPlaying() {
     t: a && !a.el.paused ? a.el.currentTime : loc ? loc.offset : 0,
     next,
     canSkip: list.length > 1,
-    shared: !!y,
+    shared: !!tl, // gemeinsame Uhr vorhanden
+    solo: !!S.solo || S.myPause, // ich höre gerade für mich
+    lead: S.lead,
   };
 }
 
@@ -587,6 +749,10 @@ export function musicState() {
     pos: { ...S.pos },
     key: a && a.loc ? a.loc.key : null,
     shared: sharedPos(),
+    solo: !!S.solo,
+    myPause: S.myPause,
+    held: S.held,
+    lead: S.lead,
     log: S.log.slice(),
   };
 }

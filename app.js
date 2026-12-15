@@ -12,7 +12,7 @@ import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.10.0';
+const VERSION = '2.11.0';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -473,19 +473,54 @@ function syncMusic() {
     }
   }
   const slot = m && m.slot;
-  const skips = slot && room && room.music && room.music.skips ? room.music.skips[slot] || null : null;
-  setMusic(slot, { duck: !!(m && m.duck), pos: m ? m.pos : null, seed: m ? m.seed : null, skips });
+  const mu = (room && room.music) || {};
+  setMusic(slot, {
+    duck: !!(m && m.duck),
+    pos: m ? m.pos : null,
+    seed: m ? m.seed : null,
+    skips: slot && mu.skips ? mu.skips[slot] || null : null,
+    paused: !!(m && m.paused),
+    pausedBy: m ? m.pausedBy : null,
+    lead: isRoomLead(room),
+    epoch: Number(mu.epoch) || 0,
+  });
 }
 
+/** Wer den Raum leitet (Wer bin ich: der Admin, Quizwand: der Host) – steuert die Musik für alle. */
+function isRoomLead(room) {
+  if (!room || !ctx.uid) return false;
+  return room.admin ? room.admin === ctx.uid : room.host === ctx.uid;
+}
+
+/** Befehle des Raumleiters für alle speichern; was andere ausgelöst haben, kurz anzeigen. */
+function leadRoom() {
+  const entry = myRoomEntry();
+  if (!entry || !ctx.b || !isRoomLead(entry[1])) throw new Error('Nur wer den Raum leitet');
+  return entry;
+}
 configureMusic({
   me: () => ctx.uid,
-  /** Überspringen speichern – alle im Raum wechseln dann mit. */
-  requestSkip(slot, key, cut) {
-    const entry = myRoomEntry();
-    if (!entry || !ctx.b) return Promise.reject(new Error('Kein Raum'));
-    return ctx.b.write(`rooms/${entry[0]}/music/skips/${slot}/${key}`, { cut, by: ctx.uid });
+  async requestSkip(slot, key, cut) {
+    const [id] = leadRoom();
+    await ctx.b.write(`rooms/${id}/music/skips/${slot}/${key}`, { cut, by: ctx.uid });
   },
-  onSkipped: ({ by, title }) => toast(`${memberName(by)} hat ${title ? `„${title}“` : 'ein Stück'} übersprungen.`),
+  async requestPause(on) {
+    const [id, room] = leadRoom();
+    const g = gameById(room.game);
+    if (!g || !g.musicPause) throw new Error('Pause geht in diesem Spiel nicht');
+    await g.musicPause(api, room, id, on);
+  },
+  async requestRegroup() {
+    const [id, room] = leadRoom();
+    await ctx.b.write(`rooms/${id}/music/epoch`, (Number(room.music && room.music.epoch) || 0) + 1);
+  },
+  notify({ type, by, title }) {
+    const who = by ? memberName(by) : 'Die Spielleitung';
+    if (type === 'skip') toast(`${who} hat ${title ? `„${title}“` : 'ein Stück'} für alle übersprungen.`);
+    if (type === 'pause') toast(`${who} hat die Musik für alle pausiert.`);
+    if (type === 'resume') toast('Die Musik läuft wieder.');
+    if (type === 'regroup') toast('Du hörst wieder mit allen zusammen.');
+  },
 });
 
 function topbar({ tape = null, back = null, title = null } = {}) {

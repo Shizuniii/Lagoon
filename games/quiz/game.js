@@ -13,7 +13,7 @@ import { E, screens as studioScreens, actions as studioActions, playableLists, p
 import { mediaHTML, gridHTML, fitGrids, syncMedia, uploadQuizMedia, loadMediaMap, forgetMediaMap, startPrefetch, stopPrefetch, useLocalFiles, getFile, KIND_LABEL, normalizeLayout } from './media.js';
 import {
   COLORS, ICON, esc, makeId, slot, setHTML, fmtSeconds, fmtPoints, toast, openSheet, closeSheets, confirmDialog,
-  sound, vibrate, announce, keepScreenOn, steadyInterval,
+  sound, countdownSound, vibrate, announce, keepScreenOn, steadyInterval,
 } from '../../core/ui.js';
 
 /** Symbol zu einer Medien-Art. */
@@ -58,6 +58,7 @@ const P = {
   open: false,
   shownAt: null,
   openTimer: null,
+  countdown: null, // Countdown-Ton abbrechen
   pressed: false,
   reaction: null,
   lockUntil: 0,
@@ -944,6 +945,12 @@ function quickJudge(api, ok) {
 
 // ---------- Spieler: Buzzer ----------
 
+/** Countdown der Buzzer-Runde abbrechen (neue Runde, neue Öffnungszeit, Raum verlassen). */
+function stopCountdown() {
+  if (P.countdown) P.countdown();
+  P.countdown = null;
+}
+
 function syncBuzzer(api, room) {
   const st = room && room.st;
   const q = st && st.q;
@@ -954,10 +961,11 @@ function syncBuzzer(api, room) {
     // Mitten in der Runde vom Host freigegeben: Der Buzzer leuchtet jetzt auf, die Zeit zählt ab jetzt.
     const can = Q.eligibleForBuzz(st).includes(api.uid);
     if (can && !P.canBuzz && P.open && !P.pressed) {
+      stopCountdown();
+      P.countdown = countdownSound(0); // nur der Schlusston: jetzt geht's los
       requestAnimationFrame(() => {
         if (P.round !== round) return;
         P.shownAt = performance.now();
-        sound('open');
         vibrate(25);
       });
     }
@@ -965,14 +973,18 @@ function syncBuzzer(api, room) {
     if (P.open || P.openAt === q.buzz.openAt) return;
   } else {
     clearTimeout(P.openTimer);
+    stopCountdown();
     Object.assign(P, { round, open: false, shownAt: null, pressed: false, reaction: null, tooEarly: false, lockUntil: 0 });
     if (!round) return;
     P.canBuzz = Q.eligibleForBuzz(st).includes(api.uid);
   }
   clearTimeout(P.openTimer);
+  stopCountdown();
   P.openAt = q.buzz.openAt;
   const eligible = Q.eligibleForBuzz(st).includes(api.uid);
   const delay = Math.max(0, q.buzz.openAt - api.b.now());
+  // Der letzte Ton des Countdowns fällt genau auf das Aufgehen (reicht die Zeit nicht, nur das Ende)
+  if (eligible) P.countdown = countdownSound(delay);
   P.openTimer = setTimeout(() => {
     if (P.round !== round) return;
     P.open = true;
@@ -980,10 +992,7 @@ function syncBuzzer(api, room) {
     requestAnimationFrame(() => {
       if (P.round !== round) return;
       P.shownAt = performance.now();
-      if (eligible) {
-        sound('open');
-        vibrate(25);
-      }
+      if (eligible) vibrate(25);
     });
   }, delay);
 }
@@ -3249,6 +3258,8 @@ async function hostQuiz(api, id) {
 // ---------- Medien abgleichen ----------
 
 function leavePlayerRoom() {
+  clearTimeout(P.openTimer);
+  stopCountdown();
   if (P.hostOff) P.hostOff();
   Object.assign(P, { hostOff: null, hostRoom: null, hostData: null, readySent: {} });
   stopPrefetch();
@@ -3337,7 +3348,22 @@ const QUIZ = {
   /** Welche Musik gerade passt (siehe core/music.js); duck = Video/Ton der Frage läuft. */
   musicFor(api, room, roomId) {
     const st = stOf(api, room) || {};
-    return { slot: Q.musicSlot(st), duck: mediaPlaying(api, st), pos: Q.musicPos(st, api.b.now()), seed: roomId };
+    const p = st.mus && st.mus.p;
+    return {
+      slot: Q.musicSlot(st),
+      duck: mediaPlaying(api, st),
+      pos: Q.musicPos(st, api.b.now()),
+      seed: roomId,
+      paused: !!p,
+      pausedBy: typeof p === 'string' ? p : null,
+    };
+  },
+
+  /** Musik für alle anhalten oder weiterlaufen lassen – nur der Host (er leitet die Quizwand). */
+  async musicPause(api, room, roomId, on) {
+    if (!isHost(api, room) || H.roomId !== roomId) return;
+    H.tlSkip = true; // kein Eintrag im Verlauf
+    await mutate(api, (s) => Q.musicHold(s, on, api.b.now(), api.uid));
   },
 
   screenFor(api, room) {
@@ -3426,7 +3452,7 @@ const QUIZ = {
         P.jroundSeen = jr;
         P.jsel = null;
         if (!st.q.joker && Q.usableJokers(st, api.uid).length) {
-          sound('open');
+          sound('jround');
           vibrate(60);
           announce('Joker-Runde: Willst du für diese Frage einen Joker einsetzen?');
         }
