@@ -91,6 +91,8 @@ Mit **Nächste Frage** (oder Strg + Enter) springst du gleich zum Feld darunter.
 7. Bei eingetippten Antworten zeigt die App erst einen Vorschlag: wer richtig liegt und wie sich die Punkte ändern würden. Du kannst jedes Häkchen umdrehen oder auf die Punktzahl tippen und selbst Punkte festlegen. Erst mit **Übernehmen** zählt es.
 8. Danach auf Wunsch **Lösung allen zeigen**, dann **Zurück zum Board**. Die nächste Person ist automatisch dran.
 
+Erledigte Felder sind auf dem Board eingedrückt und dunkel. Sie zeigen den durchgestrichenen Wert und darunter, wer gepunktet hat, jeweils in der Farbe der Person (bei Fragen für alle bis zu drei Namen, sonst „+N“). Hat niemand gepunktet, steht dort „niemand“.
+
 Ist ein Board durch, geht es mit **Nächstes Board** weiter. **Spiel beenden** zeigt den Endstand mit Platzierung. Mit **Weiterspielen** geht es danach doch noch weiter.
 
 **Fragemodi** – pro Frage einstellbar. Fragen ohne eigenen Modus nutzen den Standard des Quiz.

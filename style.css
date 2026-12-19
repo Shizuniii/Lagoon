@@ -792,11 +792,12 @@ details.panel[open] > summary::after { content: ' ▴'; }
 .board-hint .me { color: var(--c-yellow); font-family: var(--marker); font-weight: 400; font-size: 1.35rem; }
 .qboard {
   /* Höhe pro Zeile: so, dass das ganze Board ohne Zoomen auf den Bildschirm passt (--fit-h setzt die App) */
-  --gap: 8px;
+  /* 8px davon braucht der 3D-Rand der Felder, der Rest ist Luft */
+  --gap: 14px;
   --tile-h: max(52px, calc((var(--fit-h, 100vh) - 88px) / var(--rows, 5) - var(--gap)));
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  gap: var(--gap);
+  gap: var(--gap) 10px;
   width: 100%;
   max-width: calc(var(--cols) * 420px + (var(--cols) - 1) * 10px);
 }
@@ -806,10 +807,13 @@ details.panel[open] > summary::after { content: ' ▴'; }
   font-family: var(--marker);
   font-size: clamp(0.85rem, 2.1vw, 2.1rem);
   line-height: 1.12;
-  background: color-mix(in srgb, var(--cat, var(--chalk)) 30%, rgba(245, 240, 251, 0.06));
-  padding: 5px 8px 4px;
-  transform: rotate(-1.2deg);
-  clip-path: polygon(0 6%, 4% 0, 96% 5%, 100% 0, 98% 50%, 100% 100%, 95% 95%, 3% 100%, 0 94%, 2% 50%);
+  /* Kategorie-Kopf als farbiges Schild in der Farbe seiner Spalte */
+  background: var(--cat, var(--chalk));
+  color: var(--pen);
+  border-radius: 10px;
+  padding: 6px 12px 5px;
+  transform: rotate(-1deg);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--cat, var(--chalk)) 42%, #120d20);
   overflow-wrap: normal;
   word-break: normal;
   overflow: hidden;
@@ -830,45 +834,82 @@ details.panel[open] > summary::after { content: ' ▴'; }
   font-size: clamp(1.1rem, min(3.2vw, calc(var(--tile-h, 140px) * 0.42)), 3.3rem);
   color: var(--pen);
 }
-/* Offene Felder: dunkle Karten mit der Farbe ihrer Kategorie – blendet nicht, Spalten bleiben lesbar */
+/* Offene Felder: farbige Knöpfe in der Kategorie-Farbe mit dunkler Zahl und 3D-Rand */
 .tile.open {
-  color: var(--cat);
+  isolation: isolate;
+  color: #1d1730;
+  border-radius: 16px;
+  --edge3d: color-mix(in srgb, var(--cat) 42%, #120d20);
+  box-shadow: 0 8px 0 var(--edge3d), 0 18px 24px -10px rgba(0, 0, 0, 0.85);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.35);
+  transition: translate 140ms ease, box-shadow 140ms ease;
+}
+.tile.open::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background:
-    radial-gradient(130% 100% at 50% -12%, color-mix(in srgb, var(--cat) 22%, transparent), transparent 62%),
-    linear-gradient(180deg, #3a3062, #2a2247);
-  box-shadow:
-    inset 0 0 0 1.5px color-mix(in srgb, var(--cat) 34%, transparent),
-    inset 0 4px 0 color-mix(in srgb, var(--cat) 80%, transparent),
-    0 12px 20px -16px rgba(0, 0, 0, 0.95);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4), 0 0 24px color-mix(in srgb, var(--cat) 38%, transparent);
-  transition: transform 140ms ease, box-shadow 140ms ease;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 50%, rgba(0, 0, 0, 0) 51%, rgba(0, 0, 0, 0.1) 100%),
+    var(--cat);
+  filter: saturate(1.3) brightness(0.93);
 }
 button.tile.open { cursor: pointer; }
 button.tile.open:hover, button.tile.open:focus-visible {
-  transform: translateY(-3px);
-  box-shadow:
-    inset 0 0 0 2px var(--cat),
-    inset 0 4px 0 var(--cat),
-    0 18px 26px -14px color-mix(in srgb, var(--cat) 50%, #000);
+  translate: 0 -3px;
+  box-shadow: 0 11px 0 var(--edge3d), 0 22px 26px -10px rgba(0, 0, 0, 0.9);
 }
+button.tile.open:focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
 button.tile.open:active, .tile.picked { transform: scale(0.96); }
 .view-quiz-play button.tile.open { outline: 2px solid var(--c-yellow); outline-offset: 2px; }
+/* Erledigte Felder: eingedrückter, dunkler Knopf; Wert durchgestrichen, darunter wer gepunktet hat */
 .tile.used {
-  background: rgba(16, 12, 30, 0.35);
-  border: 1.5px dashed color-mix(in srgb, var(--cat) 28%, var(--edge));
-  color: var(--mist);
-  font-family: var(--ui);
-  font-size: clamp(var(--t-small), 1.1vw, 1.05rem);
-  font-weight: 650;
+  border-radius: 16px;
+  translate: 0 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 30%, #1d1730), color-mix(in srgb, var(--cat) 18%, #1d1730));
+  box-shadow: inset 0 5px 12px rgba(0, 0, 0, 0.55), inset 0 0 0 1.5px color-mix(in srgb, var(--cat) 30%, transparent);
   display: flex;
-  flex-wrap: wrap;
-  align-content: center;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 4px;
-  text-align: center;
+  gap: 6px;
+  padding: 6px;
   overflow: hidden;
+  font-family: var(--ui);
+  text-align: center;
 }
-.tile.used .swatch { width: 12px; height: 12px; }
+.tile.used .used-val {
+  font-family: var(--marker);
+  font-size: clamp(1rem, min(2.2vw, calc(var(--tile-h, 140px) * 0.28)), 2.2rem);
+  line-height: 1;
+  color: color-mix(in srgb, var(--cat) 60%, #fff);
+  opacity: 0.45;
+  text-decoration: line-through 3px;
+}
+.tile.used .used-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; max-width: 100%; }
+.tile.used .used-who {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--who, var(--c-yellow));
+  color: var(--pen);
+  font-weight: 800;
+  font-size: clamp(0.8rem, 1vw, 1.05rem);
+}
+.tile.used .used-who .swatch { display: none; }
+.tile.used .used-who.none { background: rgba(245, 240, 251, 0.1); color: var(--mist); }
+.tile.used .used-more { font-weight: 800; color: var(--mist); font-size: clamp(0.8rem, 1vw, 1.05rem); }
+button.tile.used { cursor: pointer; transition: box-shadow 140ms ease; }
+button.tile.used:hover, button.tile.used:focus-visible {
+  box-shadow: inset 0 5px 12px rgba(0, 0, 0, 0.55), inset 0 0 0 2px color-mix(in srgb, var(--cat) 70%, transparent);
+}
+button.tile.used:focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
 .tile.empty { border: 1.5px dashed rgba(70, 59, 110, 0.45); background: transparent; }
 
 /* Fragekarte */
@@ -1011,7 +1052,7 @@ button.tile.open:active, .tile.picked { transform: scale(0.96); }
   .play-side .joker .jk-n { margin-left: auto; }
   .play-side .jk-panel-title .muted { display: block; font-weight: 600; margin-top: 2px; }
   .play-main .board-wrap { width: 100%; max-width: calc(var(--cols) * 420px + (var(--cols) - 1) * 12px); margin-inline: auto; }
-  .play-main .qboard { max-width: none; gap: 12px; }
+  .play-main .qboard { max-width: none; }
 }
 
 /* Moderation */
@@ -1669,11 +1710,7 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
   font-family: var(--marker); font-size: 1.15rem; color: var(--pen); background: var(--c-orange);
 }
 .tile.open.final {
-  box-shadow:
-    inset 0 0 0 1.5px color-mix(in srgb, var(--cat) 34%, transparent),
-    inset 0 4px 0 color-mix(in srgb, var(--cat) 80%, transparent),
-    0 0 0 2px var(--c-orange),
-    0 12px 20px -14px rgba(255, 174, 99, 0.55);
+  box-shadow: 0 8px 0 var(--edge3d), 0 0 0 3px var(--c-orange), 0 18px 24px -10px rgba(255, 174, 99, 0.6);
 }
 .qmeta .qmeta-mode.final { background: var(--c-orange); color: var(--pen); }
 .qmeta .qmeta-mode.team { background: rgba(134, 204, 255, 0.22); }

@@ -1302,12 +1302,21 @@ function boardHTML(api, room, st, { mode = 'view' } = {}) {
     const cc = ` style="--cat:${catColor(c)};--i:${c + r + 1}"`;
     if (!filled) return '<div class="tile empty" aria-hidden="true"></div>';
     if (used) {
-      const by = used.by;
-      const label = by ? (by === api.uid ? 'du' : pname(api, room, by)) : 'niemand';
-      const inner = `${by ? `<span class="swatch ${colorOf(api, room, by)}"></span>` : ''}<span>${esc(label)}</span>`;
+      // Erledigt: Wert und wer die Frage hatte (bei Fragen für alle alle mit richtiger Antwort)
+      const winners = Q.list(used.ok).length ? Q.list(used.ok) : used.by ? [used.by] : [];
+      const val = Q.tileValue(st, b, c, r);
+      const who = winners.length
+        ? winners
+            .slice(0, 3)
+            .map((u) => `<span class="used-who" style="--who:var(--${colorOf(api, room, u)})"><span class="swatch ${colorOf(api, room, u)}"></span>${esc(u === api.uid ? 'du' : pname(api, room, u))}</span>`)
+            .join('') + (winners.length > 3 ? `<span class="used-more">+${winners.length - 3}</span>` : '')
+        : '<span class="used-who none">niemand</span>';
+      const inner = `<span class="used-val">${val}</span><span class="used-list">${who}</span>`;
+            const cls = `tile used ${winners.length ? 'won' : 'nobody'}`;
+      const label = `${esc(cat.name)} ${val}, erledigt – ${winners.length ? esc(winners.map((u) => pname(api, room, u)).join(', ')) : 'niemand'}`;
       return mode === 'host'
-        ? `<button class="tile used" data-action="quiz:used-tile" data-key="${key}"${cc} aria-label="${esc(cat.name)} ${Q.tileValue(st, b, c, r)}, erledigt">${inner}</button>`
-        : `<div class="tile used"${cc}>${inner}</div>`;
+        ? `<button class="${cls}" data-action="quiz:used-tile" data-key="${key}"${cc} aria-label="${label}">${inner}</button>`
+        : `<div class="${cls}"${cc} aria-label="${label}">${inner}</div>`;
     }
     const v = final ? Q.finalValue(st, Q.tileValue(st, b, c, r)) : Q.tileValue(st, b, c, r);
     return mode === 'host' || mode === 'pick'
