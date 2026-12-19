@@ -10,6 +10,7 @@
 import * as Q from './logic.js';
 import { getQuiz, stats, quizFileIds, teamKindAt } from './library.js';
 import { camSlot } from '../../core/cams.js';
+import { bindFair, checkFair, fairRules, fairAwayText } from './fair.js';
 import { E, screens as studioScreens, actions as studioActions, playableLists, playableQuestions } from './studio.js';
 import { mediaHTML, gridHTML, fitGrids, syncMedia, uploadQuizMedia, loadMediaMap, forgetMediaMap, startPrefetch, stopPrefetch, useLocalFiles, getFile, KIND_LABEL, normalizeLayout } from './media.js';
 import {
@@ -146,6 +147,10 @@ function activeRules(st) {
   if (r.kingBonus > 0) out.push(`Königin/König der Kategorie: ${r.kingBonus} Bonuspunkte am Ende für die meisten richtigen Antworten in einer fertigen Kategorie`);
   const after = { buzzer: 'Nach falscher Antwort: Buzzer für alle', next: 'Nach falscher Antwort: nächste Person', none: 'Nach falscher Antwort: Frage ist weg' };
   out.push(after[st.afterWrong || 'buzzer']);
+  const fair = fairRules(st);
+  if (fair.watch) out.push('Fair-Play: Wer während einer Frage das Quiz-Fenster verlässt oder den Fragetext kopiert, sieht die Moderation');
+  if (fair.blur) out.push('Verlässt du während einer Frage das Fenster, verschwimmt die Frage, bis du zurückkommst');
+  if (fair.copy) out.push('Fragen lassen sich nicht markieren, kopieren oder per Rechtsklick suchen');
   return out;
 }
 
@@ -1837,6 +1842,43 @@ function liveActHTML(act, uid, name) {
   return '';
 }
 
+/** Fair-Play: was das Gerät einer Person gemeldet hat (nur zur laufenden Frage; Bildschirme immer). */
+function fairOf(st, uid) {
+  if (!fairRules(st).watch) return null;
+  const f = H.inputs[uid] && H.inputs[uid].fair;
+  if (!f || typeof f !== 'object') return null;
+  const q = st.phase === 'question' && st.q;
+  return { now: !!(q && f.key === q.key), away: Number(f.away) || 0, n: Number(f.n) || 0, copy: Number(f.copy) || 0, out: !!f.out, multi: !!f.multi };
+}
+
+function fairTagsHTML(st, uid) {
+  const f = fairOf(st, uid);
+  if (!f) return '';
+  const tags = [];
+  if (f.now && f.out) tags.push('<span class="fair-tag live" title="Gerade in einem anderen Fenster oder Tab">gerade weg</span>');
+  if (f.now && f.away > 0) tags.push(`<span class="fair-tag" title="So lange war das Quiz-Fenster bei dieser Frage nicht aktiv">${fairAwayText(f.away, f.n)}</span>`);
+  if (f.now && f.copy > 0) tags.push(`<span class="fair-tag" title="Hat versucht, den Fragetext zu kopieren">kopiert${f.copy > 1 ? ` (${f.copy}×)` : ''}</span>`);
+  if (f.multi) tags.push('<span class="fair-tag soft" title="Laut Browser sind mehrere Bildschirme angeschlossen (das melden nur Chrome und Edge)">mehrere Bildschirme</span>');
+  return tags.length ? `<span class="hp-fair">${tags.join('')}</span>` : '';
+}
+
+/** Nach der Frage: wer war weg oder hat kopiert? */
+function fairSummaryHTML(api, room, st) {
+  const rows = Q.list(st.order)
+    .map((uid) => {
+      const f = fairOf(st, uid);
+      if (!f || !f.now) return '';
+      const parts = [];
+      if (f.away > 0) parts.push(`war ${Math.max(1, Math.round(f.away / 1000))} s in einem anderen Fenster${f.n > 1 ? ` (${f.n}-mal)` : ''}`);
+      if (f.copy > 0) parts.push('hat versucht, den Fragetext zu kopieren');
+      return parts.length ? `<li><span class="swatch ${colorOf(api, room, uid)}"></span><span><strong>${esc(pname(api, room, uid))}</strong> ${parts.join(' und ')}</span></li>` : '';
+    })
+    .filter(Boolean);
+  if (!rows.length) return '';
+  return `<div class="fair-note"><p class="fair-title">${ICON.eye} Fair-Play bei dieser Frage</p><ul>${rows.join('')}</ul>
+    <p class="muted small">Ein anderes Fenster kann auch Discord sein – was dort passiert ist, sieht die App nicht.</p></div>`;
+}
+
 /** Gedrückt in der laufenden Buzzer-Runde (nur der Host sieht die Ankünfte) */
 function pressedNow(st) {
   const q = st.phase === 'question' && st.q;
@@ -1871,7 +1913,7 @@ function playerRowsHost(api, room, st) {
       return `<li class="hp${turn ? ' turn' : ''}${live ? ` live-${live.cls}` : ''}${cam ? ' has-cam' : ''}${api.isOnline(uid) ? '' : ' offline'}" data-uid="${esc(uid)}">
         <button class="host-player" data-action="quiz:player" data-uid="${esc(uid)}" title="Punkte, Joker, Reihenfolge und mehr">
           ${ava}<span class="hp-who"><span class="hp-name">${esc(name)}${teamTag(st, uid)}${turn ? ' <span class="tag">dran</span>' : ''}${fxTags(st, uid)}</span>
-          <span class="hp-status">${status}</span></span><span class="hp-score" data-score="${score}">${score}</span></button>${jk}${liveRow}</li>`;
+          <span class="hp-status">${status}</span>${fairTagsHTML(st, uid)}</span><span class="hp-score" data-score="${score}">${score}</span></button>${jk}${liveRow}</li>`;
     })
     .join('');
 }
@@ -1971,6 +2013,11 @@ function rulesHTML(st) {
           .join('')}</div>`
           : ''
       }</div>
+    <div class="stack-tight"><span class="field-label">Fair-Play während einer Frage</span>
+      ${sw('fairWatch', 'Anzeigen, wer das Quiz-Fenster verlässt oder den Fragetext kopiert')}
+      ${sw('fairBlur', 'Frage verschwimmt, solange jemand in einem anderen Fenster ist')}
+      ${sw('fairCopy', 'Fragen nicht markier- und kopierbar, kein Rechtsklick (z. B. Google Lens)')}
+      <p class="hint">Die App sieht nur, dass jemand das Fenster verlassen hat – nicht, was dort passiert. Ein Klick in Discord zählt auch.</p></div>
     <div class="stack-tight"><span class="field-label">Königin/König der Kategorie – Bonus am Spielende</span>
       <div class="segmented">${[0, 100, 200, 300, 500].map((v) => seg('kingBonus', v, v ? `+${v}` : 'Aus')).join('')}</div>
       <p class="hint">Wer in einer fertig gespielten Kategorie allein die meisten Fragen richtig hat.</p></div>`;
@@ -2384,7 +2431,7 @@ function hostStageHTML(api, room, st) {
   if (q.stage === 'closed') {
     const res = resultsHTML(api, room, st);
     const title = q.timedOut && !Q.list(q.results).length ? 'Zeit um – niemand hat gebuzzert' : q.winner ? `${who(q.winner)} hat die Frage` : 'Niemand hat die Frage';
-    return `<div class="stage-box"><p class="stage-title">${title}</p>${res}${prizeHTML(api, room, st)}
+    return `<div class="stage-box"><p class="stage-title">${title}</p>${res}${prizeHTML(api, room, st)}${fairSummaryHTML(api, room, st)}
       ${solutionHTML(api, room, st)}${q.solution != null && q.solMedia ? mediaControlsHTML(api, st, 'sol') : ''}
       <div class="row-wrap">${q.solution == null ? `<button class="btn secondary" data-action="quiz:solution">Lösung allen zeigen</button>` : ''}
         <button class="btn primary" data-action="quiz:back">Zurück zum Board</button>${putBack}</div></div>`;
@@ -2702,8 +2749,22 @@ screens['quiz:play'] = {
       </div>
       <div class="row-wrap play-foot"><button class="btn ghost" data-action="quiz:leave">Raum verlassen</button></div></main>`;
     window.__quizApi = api;
+    bindFair(() => {
+      const room = roomOf(api);
+      if (!room || !room.st || api.roomId == null) return null;
+      return {
+        st: room.st,
+        me: api.uid,
+        isHost: isHost(api, room),
+        now: () => api.b.now(),
+        send: (data) => api.b.sendInput(api.roomId, 'fair', data).catch(() => {}),
+        toast,
+      };
+    });
   },
   unmount() {
+    bindFair(() => null);
+    checkFair();
     window.__quizApi = null;
   },
   update(el, api) {
@@ -2755,6 +2816,10 @@ screens['quiz:play'] = {
     setHTML(slot(el, 'qopts'), inQ && !picking ? qoptsHTML(st) : '');
     setHTML(slot(el, 'solmedia'), inQ ? solMediaHTML(st) : '');
     setHTML(slot(el, 'interaction'), inQ ? teamBannerHTML(api, room, st) + playerInteraction(api, room, st) : '');
+    // Fair-Play: Text, der über der verschwommenen Frage steht, solange das Fenster nicht aktiv ist
+    const away = `Zurück zum Quiz! Klick hier, dann ist die Frage wieder da.${fairRules(st).watch ? ` ${hostName(api, room)} sieht, wie lange du weg warst.` : ''}`;
+    if (slot(el, 'qcard').dataset.away !== away) slot(el, 'qcard').dataset.away = away;
+    checkFair();
     const q = st.q;
     const focusKey = q && inQ && (q.stage === 'joker' || q.stage === 'buzz' || q.stage === 'all' || (q.stage === 'answer' && q.answering === api.uid)) ? `${q.key}:${q.attempt}:${q.stage}` : null;
     if (focusKey && focusKey !== P.focusKey) {

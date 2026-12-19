@@ -2002,3 +2002,40 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .hp.live-live, .score-chip.answering { animation: live-glow 1.6s ease-in-out infinite; }
   .cam .cam-video { transition: opacity 300ms ease; }
 }
+
+/* =========================================================
+   Fair-Play (games/quiz/fair.js)
+   ========================================================= */
+/* Frage verschwimmt, solange das Quiz-Fenster nicht aktiv ist – mit Hinweis darüber */
+body.fair-away .view-quiz-play [data-slot="qcard"] { position: relative; }
+body.fair-away .view-quiz-play [data-slot="qcard"] > * { filter: blur(20px) saturate(0.6); pointer-events: none; user-select: none; }
+body.fair-away .view-quiz-play [data-slot="qcard"]::after {
+  content: attr(data-away);
+  position: absolute; inset: 0; z-index: 2;
+  display: grid; place-items: center; padding: 24px; text-align: center;
+  font-family: var(--marker); font-size: clamp(1.3rem, 2.4vw, 2.1rem); line-height: 1.25; color: var(--c-yellow);
+  background: rgba(29, 23, 48, 0.55); border-radius: 18px;
+}
+/* Nicht markieren, nicht ziehen (Kopieren und Rechtsklick fängt fair.js ab) */
+body.fair-copy .view-quiz-play [data-slot="qcard"],
+body.fair-copy .view-quiz-play .peek-box { -webkit-user-select: none; user-select: none; }
+body.fair-copy .view-quiz-play [data-slot="qcard"] img,
+body.fair-copy .view-quiz-play [data-slot="qcard"] video { -webkit-user-drag: none; }
+/* Hinweise beim Host */
+.hp-fair { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.fair-tag {
+  font-size: 0.72rem; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+  background: rgba(255, 143, 143, 0.16); color: var(--danger); white-space: nowrap;
+}
+.fair-tag.live { background: var(--danger); color: #3a0d12; }
+.fair-tag.soft { background: rgba(245, 240, 251, 0.1); color: var(--mist); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes fair-pulse { 50% { opacity: 0.55; } }
+  .fair-tag.live { animation: fair-pulse 1.2s ease-in-out infinite; }
+}
+.fair-note { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid rgba(255, 143, 143, 0.45); background: rgba(255, 143, 143, 0.07); }
+.fair-note .fair-title { margin: 0; display: flex; align-items: center; gap: 6px; font-weight: 800; color: var(--danger); }
+.fair-note .fair-title .ico { width: 18px; height: 18px; }
+.fair-note ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fair-note li { display: flex; align-items: center; gap: 8px; }
+.fair-note p.small { margin: 0; }

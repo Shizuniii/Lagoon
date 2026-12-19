@@ -199,6 +199,9 @@
           "ready": {
             ".validate": "newData.hasChild('key') && newData.child('key').isString() && newData.child('key').val().length <= 60"
           },
+          "fair": {
+            ".validate": "newData.hasChildren(['key', 'away', 'n', 'copy', 'out']) && newData.child('key').isString() && newData.child('key').val().length <= 40 && newData.child('away').isNumber() && newData.child('away').val() >= 0 && newData.child('away').val() <= 86400000 && newData.child('n').isNumber() && newData.child('n').val() >= 0 && newData.child('n').val() <= 10000 && newData.child('copy').isNumber() && newData.child('copy').val() >= 0 && newData.child('copy').val() <= 10000 && newData.child('out').isBoolean() && (!newData.hasChild('since') || newData.child('since').isNumber()) && (!newData.hasChild('multi') || newData.child('multi').isBoolean())"
+          },
           "host": {},
           "$other": {
             ".validate": false

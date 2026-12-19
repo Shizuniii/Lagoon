@@ -331,6 +331,7 @@ Menü (☰) → **Freunde einladen**. Das öffnet z. B. WhatsApp oder Discord mi
 | Quizwand: Feld wählen, Joker einsetzen, antworten, buzzern | | | ✓ |
 | Quizwand: Buzzer einzelner Personen freigeben, sperren oder zurückgeben, Joker jederzeit geben oder abziehen | | ✓ | |
 | Quizwand: eigene Kamera an- und ausschalten | | ✓ | ✓ |
+| Quizwand: Fair-Play-Regeln an- und ausschalten, sehen, wer das Fenster verlassen oder kopiert hat | | ✓ | |
 | Emotes der Gruppe hinzufügen, umbenennen, sortieren, löschen | ✓ | | |
 | Emotes für den ganzen Raum aus- und einschalten | | ✓ | |
 | Emotes schicken, bei sich ausblenden | | ✓ | ✓ |
@@ -403,7 +404,7 @@ Betrifft das dein Gerät als Gruppenbesitzer: Tritt mit dem Code wieder bei, öf
 
 **Testen im normalen Browser-Tab** – Hänge `?dev` an die Adresse (`…/spieleabend/?dev`). Das überspringt nur den Installations-Hinweis; der Gruppencode wird trotzdem verlangt. In einem **Inkognito-Fenster** kannst du so am PC als zweite Person mitspielen und z. B. dein eigenes Quiz testen. (Ein normales zweites Fenster gilt als dieselbe Person.) Die Test-Person entfernst du danach unter **Mitglieder verwalten**.
 
-**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.12.0), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
+**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.13.0), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
 
 ---
 
@@ -469,6 +470,16 @@ Neue Musik: MP3 in `music/` legen und in `music/tracks.js` mit genauer Länge (`
 
 ---
 
+## Fair-Play (gegen Nachschlagen)
+
+Ein Browser sieht nicht, was jemand außerhalb der App tut – nicht, welches Programm oder welcher Tab geöffnet wurde, und auch nicht, ob dort gesucht wird. Er merkt nur, **dass** das Quiz-Fenster nicht mehr aktiv ist (anderes Programm, anderer Tab, Klick in ein Fenster auf dem zweiten Bildschirm) und wann es wieder aktiv wird. Darauf bauen drei Regeln auf. Alle sind von Anfang an eingeschaltet und lassen sich unter **Regeln → Fair-Play während einer Frage** einzeln ausschalten:
+
+- **Anzeigen, wer das Fenster verlässt oder kopiert:** Solange eine Frage offen ist (Buzzer, Antworten, Abgabe), steht in deiner Spielerliste bei der Person **gerade weg**, danach zum Beispiel **7 s weg (2×)** oder **kopiert**. Nach der Frage fasst der Kasten „Fair-Play bei dieser Frage“ zusammen, wer wie lange weg war. Wer laut Browser mehrere Bildschirme angeschlossen hat, ist mit **mehrere Bildschirme** markiert (das melden nur Chrome und Edge). Wer kürzer als eine halbe Sekunde weg war, zählt nicht. Ein Klick in ein eingebettetes Video zählt auch nicht – die Seite bleibt dabei aktiv.
+- **Frage verschwimmt:** Verlässt jemand während einer Frage das Fenster, wird die Frage bei ihm unscharf und darüber steht „Zurück zum Quiz“. Sobald er wieder ins Fenster klickt, ist sie scharf. Abtippen in eine Suche wird so mühsam.
+- **Kopierschutz:** Frage, Bilder und Antwortmöglichkeiten lassen sich nicht markieren, kopieren oder in eine Suche ziehen, und während einer Frage gibt es keinen Rechtsklick (also auch kein „Mit Google Lens suchen“ oder „Bild mit Google suchen“).
+
+Bestraft wird niemand automatisch – du entscheidest. Denn auch ein Klick in Discord zählt als „Fenster verlassen“ (Push-to-Talk per Taste dagegen nicht). Nicht erkennen kann die App: ein Handy oder einen zweiten Rechner, einen Blick auf den zweiten Bildschirm ohne Klick, Bildschirmfotos. Die Spielenden sehen die Fair-Play-Regeln in der Lobby.
+
 ## Kameras
 
 In der Quizwand kann jede Person oben mit dem **Kamera-Knopf** ihr Bild einschalten. Es erscheint in der Spielerliste rechts bei ihrem Namen – bei allen im Raum. Wer die Kamera aus hat, sieht in der Liste aus wie immer. Hat die Moderation ihre Kamera an, steht sie für die anderen ganz oben in der Liste.
@@ -509,7 +520,7 @@ Firebase im kostenlosen Spark-Tarif reicht locker: bis zu 100 Geräte gleichzeit
 | `core/cams.js` | Kameras im Raum: Verbindungen von Gerät zu Gerät (WebRTC), Bilder in der Spielerliste |
 | `games/index.js` | Liste der Spiele – hier wird ein neues Spiel eingetragen |
 | `games/werbinich/` | Wer bin ich? (`logic.js` Spielregeln und Rechte, `game.js` Bildschirme, `topics.js` eingebaute Themen, `catalog.js` Themenliste bearbeiten, `images.js` Bilder für Zettel) |
-| `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `game.js` Bildschirme und Host-Steuerung) |
+| `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `fair.js` Fair-Play, `game.js` Bildschirme und Host-Steuerung) |
 | `config.js` | Deine Firebase-Daten |
 | `database.rules.json` | Sicherheitsregeln für die Datenbank |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Installierbarkeit als App |

@@ -49,6 +49,10 @@ export const DEFAULT_RULES = {
   intros: 'first', // Erklärung einer Kategorie: 'first' = vor der ersten Frage, 'always' = vor jeder, 'off'
   estPenalty: false, // Schätzfragen können Minuspunkte geben (sonst nie)
   timeUpAuto: false, // Zeit um: Frage sofort beenden (sonst entscheidet der Host)
+  // Fair-Play (siehe fair.js): standardmäßig an, einzeln abschaltbar
+  fairWatch: true, // Host sieht, wer während einer Frage das Fenster verlässt oder kopiert
+  fairBlur: true, // Frage verschwimmt, solange das Quiz-Fenster nicht aktiv ist
+  fairCopy: true, // Fragen lassen sich nicht markieren, kopieren oder per Rechtsklick suchen
 };
 
 /** Erlaubte Werte der Text-Regeln. */
