@@ -774,6 +774,8 @@ details.panel[open] > summary::after { content: ' ▴'; }
   white-space: nowrap; color: var(--chalk); font-weight: 650;
 }
 .score-chip.turn { border-color: var(--chalk); box-shadow: 0 0 0 3px rgba(245, 240, 251, 0.14); }
+.score-chip.answering { border-color: var(--c-yellow); box-shadow: 0 0 0 3px rgba(255, 216, 77, 0.16); }
+.score-chip .bz-tag { font-size: 0.72rem; }
 .score-chip.offline .score-name { opacity: 0.55; }
 .score-val { font-size: 1.1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 
@@ -789,9 +791,12 @@ details.panel[open] > summary::after { content: ' ▴'; }
 .board-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; }
 .board-hint .me { color: var(--c-yellow); font-family: var(--marker); font-weight: 400; font-size: 1.35rem; }
 .qboard {
+  /* Höhe pro Zeile: so, dass das ganze Board ohne Zoomen auf den Bildschirm passt (--fit-h setzt die App) */
+  --gap: 8px;
+  --tile-h: max(52px, calc((var(--fit-h, 100vh) - 88px) / var(--rows, 5) - var(--gap)));
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--gap);
   width: 100%;
   max-width: calc(var(--cols) * 420px + (var(--cols) - 1) * 10px);
 }
@@ -801,7 +806,7 @@ details.panel[open] > summary::after { content: ' ▴'; }
   font-family: var(--marker);
   font-size: clamp(0.85rem, 2.1vw, 2.1rem);
   line-height: 1.12;
-  background: rgba(245, 240, 251, 0.16);
+  background: color-mix(in srgb, var(--cat, var(--chalk)) 30%, rgba(245, 240, 251, 0.06));
   padding: 5px 8px 4px;
   transform: rotate(-1.2deg);
   clip-path: polygon(0 6%, 4% 0, 96% 5%, 100% 0, 98% 50%, 100% 100%, 95% 95%, 3% 100%, 0 94%, 2% 50%);
@@ -811,33 +816,46 @@ details.panel[open] > summary::after { content: ' ▴'; }
   max-width: 100%;
 }
 .tile {
+  --cat: var(--c-yellow);
   position: relative;
-  min-height: 58px;
+  min-height: 52px;
   aspect-ratio: 16 / 10;
+  max-height: var(--tile-h, none);
   border: 0;
-  border-radius: 3px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   padding: 4px;
   font-family: var(--marker);
-  font-size: clamp(1.15rem, 3.4vw, 3.4rem);
+  font-size: clamp(1.1rem, min(3.2vw, calc(var(--tile-h, 140px) * 0.42)), 3.3rem);
   color: var(--pen);
 }
+/* Offene Felder: dunkle Karten mit der Farbe ihrer Kategorie – blendet nicht, Spalten bleiben lesbar */
 .tile.open {
+  color: var(--cat);
   background:
-    linear-gradient(to bottom, transparent 20%, rgba(255, 141, 187, 0.9) 20%, rgba(255, 141, 187, 0.9) calc(20% + 2px), transparent calc(20% + 2px)),
-    repeating-linear-gradient(to bottom, transparent 0 calc(20% + 13px), rgba(134, 204, 255, 0.35) calc(20% + 13px) calc(20% + 14px)),
-    #f7f5fa;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25), 0 10px 16px -12px rgba(0, 0, 0, 0.9);
-  transition: transform 90ms ease;
+    radial-gradient(130% 100% at 50% -12%, color-mix(in srgb, var(--cat) 22%, transparent), transparent 62%),
+    linear-gradient(180deg, #3a3062, #2a2247);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--cat) 34%, transparent),
+    inset 0 4px 0 color-mix(in srgb, var(--cat) 80%, transparent),
+    0 12px 20px -16px rgba(0, 0, 0, 0.95);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4), 0 0 24px color-mix(in srgb, var(--cat) 38%, transparent);
+  transition: transform 140ms ease, box-shadow 140ms ease;
 }
 button.tile.open { cursor: pointer; }
-button.tile.open:hover { transform: translateY(-2px) rotate(-0.6deg); }
+button.tile.open:hover, button.tile.open:focus-visible {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 0 0 2px var(--cat),
+    inset 0 4px 0 var(--cat),
+    0 18px 26px -14px color-mix(in srgb, var(--cat) 50%, #000);
+}
 button.tile.open:active, .tile.picked { transform: scale(0.96); }
 .view-quiz-play button.tile.open { outline: 2px solid var(--c-yellow); outline-offset: 2px; }
 .tile.used {
-  background: transparent;
-  border: 1.5px dashed var(--edge);
+  background: rgba(16, 12, 30, 0.35);
+  border: 1.5px dashed color-mix(in srgb, var(--cat) 28%, var(--edge));
   color: var(--mist);
   font-family: var(--ui);
   font-size: clamp(var(--t-small), 1.1vw, 1.05rem);
@@ -1005,26 +1023,65 @@ button.tile.open:active, .tile.picked { transform: scale(0.96); }
 .host-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .host-side { display: flex; flex-direction: column; gap: 16px; }
 .host-players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.host-player {
-  width: 100%;
+/* Eine Zeile pro Person: Bild oder Farbe, Name, Online, Punkte – während einer Frage darunter,
+   was die Person gerade tut (Buzzer), mit dem passenden Knopf. Joker rechts daneben. */
+.hp {
+  position: relative;
   display: grid;
-  grid-template-columns: 20px 18px minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
   border-radius: 12px;
   border: 1.5px solid transparent;
   background: var(--board-2);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.hp:hover { border-color: var(--edge); }
+.hp.turn { border-color: var(--chalk); }
+.hp.live-live { border-color: var(--c-yellow); box-shadow: 0 0 0 3px rgba(255, 216, 77, 0.16); }
+.hp.offline .hp-name, .hp.offline .hp-ava { opacity: 0.6; }
+.host-player {
+  min-width: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
   text-align: left;
   color: var(--chalk);
+  cursor: pointer;
 }
-.host-player:hover { border-color: var(--edge); }
-.host-player.turn { border-color: var(--chalk); }
-.hp-num { color: var(--mist); font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.hp-ava { display: flex; align-items: center; gap: 8px; }
+.hp-num { color: var(--mist); font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; min-width: 12px; }
+.hp-ava.with-cam { position: relative; }
+.hp-ava.with-cam .hp-num {
+  position: absolute; left: 4px; top: 4px; z-index: 1; min-width: 0; padding: 0 5px; border-radius: 6px;
+  background: rgba(16, 12, 30, 0.72); color: var(--chalk); font-size: 0.72rem; line-height: 1.5;
+}
+.hp-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .hp-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .hp-name .jk-count, .hp-name .tag, .hp-name .fx-tag { white-space: nowrap; }
 .hp-status { color: var(--mist); font-size: var(--t-small); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.hp-score { font-size: 1.25rem; font-weight: 800; min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; }
+.hp-score { font-size: 1.25rem; font-weight: 800; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.hp-jk {
+  margin-right: 10px; display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 4px 9px;
+  border-radius: 10px; border: 1.5px solid var(--edge); background: transparent; color: var(--chalk);
+  font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.hp-jk .ico { width: 17px; height: 17px; }
+.hp-jk.none { color: var(--mist); }
+.hp-jk:hover, .hp-jk:focus-visible { border-color: var(--c-lilac); color: var(--c-lilac); }
+.hp-live { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px 10px 12px; }
+.hp-act {
+  min-height: 30px; padding: 3px 12px; border-radius: 999px; border: 1.5px solid var(--edge);
+  background: transparent; color: var(--chalk); font: inherit; font-size: var(--t-small); font-weight: 750; cursor: pointer;
+}
+.hp-act:hover, .hp-act:focus-visible { border-color: var(--chalk); }
+.hp-act.strong { background: var(--c-yellow); color: var(--pen); border-color: transparent; }
+.hp-act.strong:hover, .hp-act.strong:focus-visible { box-shadow: 0 0 0 3px rgba(255, 216, 77, 0.3); }
 .host-solution {
   border-radius: 12px; padding: 12px 14px;
   background: #1c3a2e; border: 1.5px solid #2f6b52;
@@ -1250,10 +1307,20 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 /* ---------- Medien in der Frage ---------- */
 .qmedia { margin: 0; border-radius: 12px; overflow: hidden; background: var(--night); position: relative; }
 .qmedia.image { display: flex; justify-content: center; }
-.qmedia.image img { display: block; max-width: 100%; max-height: min(78vh, 1100px); object-fit: contain; cursor: zoom-in; }
+.qmedia.image img { display: block; max-width: 100%; max-height: min(var(--fit-h, 78vh), 1100px); object-fit: contain; cursor: zoom-in; }
+/* Video so groß, wie Breite und Fensterhöhe erlauben – im eigenen Seitenverhältnis (--ar), also ohne Balken */
 .qmedia.video video { display: block; width: 100%; max-height: min(78vh, 1100px); background: #000; }
+:not(.gcell) > .qmedia.video:not(.zoomed) {
+  width: min(100%, calc(min(var(--fit-h, 78vh), 1100px) * var(--ar, 1.7778)));
+  margin-inline: auto;
+}
+:not(.gcell) > .qmedia.video:not(.zoomed) > video { width: 100%; height: auto; max-height: min(var(--fit-h, 78vh), 1100px); }
+/* Bei Bild und Video wird der Buzzer etwas kleiner, damit Frage, Bild und Buzzer zusammen auf den Bildschirm passen */
+.play-main:has(.qcard .qmedia.video, .qcard .qmedia.youtube, .qcard .qmedia.image) .buzzer { width: min(62vw, 180px, 22vh); min-width: 120px; font-size: 2.3rem; }
+.play-main:has(.qcard .qmedia.video, .qcard .qmedia.youtube, .qcard .qmedia.image) .buzz-box { padding-top: 12px; gap: 8px; }
 .qmedia.video[data-native="0"] video { cursor: zoom-in; }
 .qmedia.youtube { aspect-ratio: 16 / 9; }
+.qmedia.youtube:not(.zoomed) { width: min(100%, calc(min(var(--fit-h, 78vh), 1100px) * 1.7778)); margin-inline: auto; }
 .qmedia.youtube iframe { width: 100%; height: 100%; border: 0; display: block; }
 .qmedia.audio { padding: 18px; }
 .qmedia.audio audio:not([controls]) { display: none; }
@@ -1306,7 +1373,7 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 .gcell > .qmedia.image:not(.zoomed) img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
 .qgrid.fit-contain .gcell > .qmedia.image:not(.zoomed) img { object-fit: contain; }
 .gcell > .qmedia.video:not(.zoomed) video { width: 100%; height: 100%; max-height: none; object-fit: contain; }
-.gcell > .qmedia.youtube:not(.zoomed) { aspect-ratio: auto; }
+.gcell > .qmedia.youtube:not(.zoomed) { aspect-ratio: auto; width: auto; margin: 0; }
 .gcell > .qmedia.audio:not(.zoomed) { display: grid; place-items: center; padding: 10px; }
 .gcell .zoom-btn { width: 34px; height: 34px; top: 6px; right: 6px; }
 .gcell .glabel {
@@ -1601,7 +1668,13 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
   margin: 0; padding: 8px 14px; border-radius: 12px; text-align: center;
   font-family: var(--marker); font-size: 1.15rem; color: var(--pen); background: var(--c-orange);
 }
-.tile.open.final { box-shadow: 0 0 0 3px var(--c-orange), 0 10px 16px -12px rgba(0, 0, 0, 0.9); }
+.tile.open.final {
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--cat) 34%, transparent),
+    inset 0 4px 0 color-mix(in srgb, var(--cat) 80%, transparent),
+    0 0 0 2px var(--c-orange),
+    0 12px 20px -14px rgba(255, 174, 99, 0.55);
+}
 .qmeta .qmeta-mode.final { background: var(--c-orange); color: var(--pen); }
 .qmeta .qmeta-mode.team { background: rgba(134, 204, 255, 0.22); }
 .qcat-head.has-king { flex-direction: column; align-items: center; gap: 2px; }
@@ -1758,6 +1831,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .buzz-status li .btn.small { min-height: 28px; padding: 2px 10px; margin: -2px -4px -2px 2px; border-radius: 999px; }
 .bz-tag { font-size: var(--t-small); font-weight: 750; padding: 1px 8px; border-radius: 999px; }
 .bz-tag.wait { background: rgba(134, 204, 255, 0.18); color: var(--c-sky); }
+.bz-tag.ok { background: rgba(127, 227, 182, 0.16); color: var(--c-mint); }
+.bz-tag.live { background: var(--c-yellow); color: var(--pen); }
 .bz-tag.done { background: var(--c-mint); color: var(--pen); }
 .bz-tag.out { background: rgba(245, 240, 251, 0.12); color: var(--mist); }
 .time-up { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--c-orange); background: rgba(255, 166, 94, 0.1); }
@@ -1863,4 +1938,67 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   .np-playing .np-disc svg, .np-panel.np-playing .np-disc.big svg { animation: none; }
   .np-bar span { transition: none; }
+}
+
+/* =========================================================
+   Kameras (Spielerliste)
+   ========================================================= */
+.cam {
+  position: relative; display: block; flex: none; overflow: hidden;
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--night) radial-gradient(circle at 50% 38%, rgba(245, 240, 251, 0.18) 0 18%, transparent 19%);
+}
+.cam-video { display: block; width: 100%; height: 100%; object-fit: cover; background: transparent; }
+.cam-video.self { transform: scaleX(-1); }
+.cam[data-state="wait"] .cam-video, .cam[data-state="fail"] .cam-video { opacity: 0; }
+.cam[data-state="wait"]::after {
+  content: ''; position: absolute; inset: 50% auto auto 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+  border-radius: 50%; border: 2px solid rgba(245, 240, 251, 0.25); border-top-color: var(--chalk);
+  animation: cam-spin 0.9s linear infinite;
+}
+.cam[data-state="fail"]::after {
+  content: '!'; position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--danger); font-weight: 900; font-size: 1rem;
+}
+@keyframes cam-spin { to { transform: rotate(360deg); } }
+.hp-ava .cam { width: 88px; height: auto; aspect-ratio: 4 / 3; border-radius: 10px; }
+@media (min-width: 1000px) {
+  .play-side .score-chip.has-cam { padding: 8px 12px 8px 8px; }
+  .play-side .score-chip .cam { width: 80px; height: auto; aspect-ratio: 4 / 3; border-radius: 9px; }
+}
+.cam-btn.on { background: var(--c-pink); color: var(--pen); }
+.cam-btn.on::after {
+  content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%;
+  background: #e0244f; box-shadow: 0 0 0 2px var(--c-pink);
+}
+.cam-btn { position: relative; }
+.cam-btn.busy { opacity: 0.6; pointer-events: none; }
+.hp.self { background: transparent; border: 1.5px dashed var(--edge); }
+.hp.self .host-player { cursor: default; }
+.score-chip.host-chip .tag { margin-left: auto; }
+
+/* =========================================================
+   Kleine Animationen
+   ========================================================= */
+#fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 600; overflow: hidden; }
+.fx-float { position: fixed; font-weight: 900; font-size: 1.35rem; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); white-space: nowrap; }
+.fx-float.up { color: var(--c-mint); }
+.fx-float.down { color: var(--danger); }
+.fx-confetti { position: fixed; width: 8px; height: 12px; border-radius: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes deal { from { opacity: 0; transform: translateY(16px) scale(0.9) rotate(-2deg); } to { opacity: 1; transform: none; } }
+  .qboard.deal .tile, .qboard.deal .qcat-head { animation: deal 460ms cubic-bezier(.2, .8, .2, 1.15) both; animation-delay: calc(var(--i, 0) * 32ms); }
+  @keyframes card-in { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+  .qcard.enter { animation: card-in 340ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes bump-up { 30% { transform: scale(1.35); color: var(--c-mint); } }
+  @keyframes bump-down { 30% { transform: scale(1.35); color: var(--danger); } }
+  .bump-up { display: inline-block; animation: bump-up 600ms ease; }
+  .bump-down { display: inline-block; animation: bump-down 600ms ease; }
+  @keyframes shake { 15%, 85% { transform: translateX(-3px); } 30%, 70% { transform: translateX(6px); } 45%, 55% { transform: translateX(-9px); } 50% { transform: translateX(9px); } }
+  .stage-box.shake { animation: shake 460ms ease; }
+  @keyframes wiggle { 20% { transform: rotate(-4deg) scale(1.08); } 40% { transform: rotate(3deg) scale(1.08); } 60% { transform: rotate(-2deg); } 80% { transform: rotate(1deg); } }
+  .board-hint .me.wiggle { display: inline-block; animation: wiggle 750ms ease; }
+  @keyframes live-glow { 0%, 100% { box-shadow: 0 0 0 3px rgba(255, 216, 77, 0.16); } 50% { box-shadow: 0 0 0 7px rgba(255, 216, 77, 0.3); } }
+  .hp.live-live, .score-chip.answering { animation: live-glow 1.6s ease-in-out infinite; }
+  .cam .cam-video { transition: opacity 300ms ease; }
 }

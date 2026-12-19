@@ -1,18 +1,19 @@
 // app.js – die Plattform "Spieleabend": Gruppe, Startseite mit Spielen, Räume.
 // Die Spiele selbst liegen in games/<id>/ und melden sich in games/index.js an.
 import {
-  COLORS, ICON, esc, hash, store, slot, setHTML, fmtDuration, fitNotes, fitWords, toast, openSheet, closeSheets,
+  COLORS, ICON, esc, hash, store, slot, setHTML, fmtDuration, fitNotes, fitWords, fitHeights, watchVideoRatios, toast, openSheet, closeSheets,
   confirmDialog, noteHTML,
 } from './core/ui.js';
 import { Backend, isConfigured, isPermissionError } from './core/backend.js';
 import { createEmotes } from './core/emotes.js';
 import { setMusic, configureMusic } from './core/music.js';
 import { openSoundSettings, musicWidgetHTML, syncMusicWidget, toggleMusicPanel, skipMusic } from './core/music-ui.js';
+import { configureCams, onCamsChange, syncCams, mountCams, camWidgetHTML, syncCamWidget, toggleCam, camError } from './core/cams.js';
 import { firebaseConfig } from './config.js';
 import { GAMES, gameById } from './games/index.js';
 
 export const APP_NAME = 'Spieleabend';
-const VERSION = '2.11.0';
+const VERSION = '2.12.0';
 const STALE_MS = 15 * 60 * 1000;
 const CODE_MIN = 10; // neue Gruppencodes: so lang, dass niemand sie durch Ausprobieren findet
 
@@ -264,6 +265,7 @@ async function boot() {
   try {
     ctx.b = new Backend(firebaseConfig);
     ctx.uid = await ctx.b.start();
+    configureCams({ backend: ctx.b, me: ctx.uid, turn: firebaseConfig.turn || null });
     ctx.b.onConnection((on) => {
       ctx.connected = on;
       if (on) ctx.everConnected = true;
@@ -447,12 +449,47 @@ function render() {
   screen.update(current.el, api);
   fitNotes(current.el);
   fitWords(current.el);
+  fitHeights(current.el);
   updateTimers();
   updateNetbar();
   GAMES.forEach((g) => g.afterRender && g.afterRender(api));
   if (emotes) emotes.sync();
   syncMusic();
   syncMusicWidget();
+  syncCamsNow();
+  mountCams(current.el);
+}
+
+/**
+ * Kameras: Nur in Räumen, deren Spiel einen Platz dafür hat (Quizwand). Verbunden wird mit allen im
+ * Raum, die gerade online sind; verlässt man den Raum, geht die eigene Kamera aus.
+ */
+function syncCamsNow() {
+  const entry = ctx.boot === 'ready' ? myRoomEntry() : null;
+  const g = entry && gameById(entry[1].game);
+  const ok = !!(g && g.cams);
+  syncCams(ok ? entry[0] : null, ok ? roomPeople(entry[1]).filter((u) => isOnline(u)) : []);
+  syncCamWidget(ok);
+}
+onCamsChange(() => scheduleRender());
+
+async function toggleMyCam() {
+  try {
+    const on = await toggleCam();
+    toast(on ? 'Kamera an – alle im Raum sehen dich in der Liste.' : 'Kamera aus.');
+  } catch (err) {
+    console.warn('Kamera', err);
+    const why = camError();
+    toast(
+      why === 'denied'
+        ? 'Der Browser hat die Kamera blockiert. Erlaube sie über das Symbol links neben der Adresse und versuch es noch mal.'
+        : why === 'none'
+          ? 'Keine Kamera gefunden.'
+          : why === 'rules'
+            ? 'Für die Kamera fehlen noch die neuen Firebase-Regeln (README, Schritt 3).'
+            : 'Die Kamera ließ sich nicht starten – nutzt sie gerade ein anderes Programm?'
+    );
+  }
 }
 
 /**
@@ -525,7 +562,7 @@ configureMusic({
 
 function topbar({ tape = null, back = null, title = null } = {}) {
   const menu = `<button class="icon-btn" data-action="menu" aria-label="Menü öffnen">${ICON.menu}</button>`;
-  const right = `<div class="topbar-right">${musicWidgetHTML()}${emotes ? emotes.buttonHTML() : ''}${menu}</div>`;
+  const right = `<div class="topbar-right">${musicWidgetHTML()}${camWidgetHTML()}${emotes ? emotes.buttonHTML() : ''}${menu}</div>`;
   let left;
   if (back) {
     left = `<div class="row"><button class="icon-btn" data-action="${esc(back)}" aria-label="Zurück">${ICON.back}</button>${
@@ -1037,6 +1074,7 @@ const platformActions = {
   emotes: () => emotes && emotes.toggle(),
   'np-open': () => toggleMusicPanel(),
   'np-skip': () => skipMusic(),
+  'cam-toggle': () => toggleMyCam(),
   invite: () => invite(),
   'suggest-code': () => {
     const input = document.querySelector('form[data-form="setup"] input[name="code"]');
@@ -1091,6 +1129,7 @@ document.addEventListener('submit', (e) => {
 });
 
 window.addEventListener('resize', () => scheduleRender());
+watchVideoRatios();
 setInterval(updateTimers, 250);
 setInterval(syncMusic, 1000); // z. B. wenn ein Video der Frage zu Ende ist
 setInterval(() => {

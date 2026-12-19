@@ -218,13 +218,16 @@ Was beim Spicken oder bei 50:50 zu sehen ist, bekommt nur die Person selbst – 
 
 **Korrigieren, wenn etwas schiefgeht**
 
-- Tipp in deiner Spielerliste auf eine Person: Punkte setzen, Punkte dazu oder abziehen, **Ist jetzt dran**, in der Reihenfolge verschieben oder **Aus dem Raum entfernen**.
+- Tipp in deiner Spielerliste auf eine Person: Punkte setzen, Punkte dazu oder abziehen, Joker geben oder abziehen, **Ist jetzt dran**, in der Reihenfolge verschieben oder **Aus dem Raum entfernen**.
+- **Joker jederzeit geben oder abziehen:** Rechts in jeder Zeile steht ein Joker-Knopf mit der Zahl der Joker. Er öffnet „Joker von …“ mit Plus und Minus – nach dem Start jederzeit, auch mitten in einer Frage.
 - **Verlauf** (in der Seitenleiste): Jeder Schritt steht dort mit Uhrzeit – Frage gewählt, Buzzer, Wertung, Punkte, Regeln, Joker, Teams. Mit **Hierhin zurück** setzt du das Spiel für alle auf genau diesen Stand zurück – ein Timer hat dann wieder so viel Zeit wie damals, und springst du zu einem offenen Buzzer zurück, wird neu gebuzzert. Der jetzige Stand bleibt im Verlauf, du kannst also auch wieder vorspringen. Der Verlauf bleibt auf deinem Gerät, auch wenn du die Seite neu lädst (die letzten 80 Schritte).
 - **Rückgängig** nimmt die letzte Wertung zurück. Auf dem Knopf steht, welche (z. B. „Rückgängig: Videospiele 200 (Mia +200)“).
 - Ein erledigtes Feld antippen öffnet es wieder.
 - **Frage zurücklegen** geht in jeder Phase – auch nach der Wertung: Alles von dieser Frage wird zurückgenommen (Punkte, Joker, Ergebnis), als wäre sie nie gewählt worden. Was du währenddessen unabhängig davon geändert hast, bleibt: Regeln und Punkte, die du von Hand vergeben hast. Eine Erklärung, die schon alle gelesen haben, kommt nicht noch einmal. **Niemand weiß es** schließt sie ohne Punkte.
-- Beim Buzzer siehst du, wer noch buzzern kann, wer schon geantwortet hat und wer aussetzt; bei Fragen für alle, wer schon abgegeben hat.
-- **Buzzer für eine Person freigeben oder sperren** (in dieser Liste neben dem Namen): Wer schon falsch geantwortet hat, darf mit **Freigeben** noch einmal buzzern. Mit **Sperren** ist der Buzzer einer Person bei dieser Frage zu – sie sieht, dass du ihn gesperrt hast. Beides gilt nur für die laufende Frage und steht im Verlauf.
+- **Alles in einer Liste:** Während einer Frage steht in deiner Spielerliste unter jedem Namen, was die Person gerade tut – **kann buzzern**, **gedrückt 0,32 s**, **antwortet**, **hat geantwortet**, **gesperrt**, **setzt aus**; bei Fragen für alle **überlegt** oder **abgegeben**. Wer antwortet, ist gelb umrandet. Die anderen sehen in ihrer Liste, wer gerade antwortet.
+- **Buzzer für eine Person freigeben oder sperren** (dort in der Liste): Wer schon falsch geantwortet hat, darf mit **Freigeben** noch einmal buzzern. Mit **Sperren** ist der Buzzer einer Person bei dieser Frage zu – sie sieht, dass du ihn gesperrt hast. Beides gilt nur für die laufende Frage und steht im Verlauf.
+- **Buzzer zurückgeben:** Hat jemand gebuzzert und du willst die Antwort nicht werten (zu früh gedrückt, falsch verstanden …), tippst du bei der Person oder im Antwort-Kasten auf **Buzzer zurückgeben**. Es gibt keine Punkte, und der Buzzer geht für alle wieder auf – auch für diese Person.
+- **Niemand kann mehr buzzern:** Haben alle falsch geantwortet oder sind gesperrt, endet die Frage nicht mehr von selbst. Du entscheidest: **Frage beenden – niemand hat sie** oder jemandem in der Liste den Buzzer mit **Freigeben** zurückgeben.
 
 **Erklärung einer Kategorie** – im Editor über das Menü einer Kategorie (**Erklärung schreiben**). Im Spiel erscheint sie bei allen, bevor die erste Frage der Kategorie aufgeht; erst wenn du **Weiter zur Frage** tippst, kommt die Joker-Runde und dann die Frage. Unter Regeln stellst du ein: vor der ersten Frage (Standard), vor jeder Frage oder nie. Über das **?** am Kategorienamen zeigst du sie jederzeit noch einmal.
 
@@ -326,7 +329,8 @@ Menü (☰) → **Freunde einladen**. Das öffnet z. B. WhatsApp oder Discord mi
 | Wer bin ich: Admin übernehmen, wenn der Admin offline ist | | | ✓ |
 | Quizwand: Fragen und Lösungen sehen, werten, Punkte korrigieren, Joker geben/einsetzen/zurückgeben, Medien steuern | | ✓ | |
 | Quizwand: Feld wählen, Joker einsetzen, antworten, buzzern | | | ✓ |
-| Quizwand: Buzzer einzelner Personen freigeben oder sperren | | ✓ | |
+| Quizwand: Buzzer einzelner Personen freigeben, sperren oder zurückgeben, Joker jederzeit geben oder abziehen | | ✓ | |
+| Quizwand: eigene Kamera an- und ausschalten | | ✓ | ✓ |
 | Emotes der Gruppe hinzufügen, umbenennen, sortieren, löschen | ✓ | | |
 | Emotes für den ganzen Raum aus- und einschalten | | ✓ | |
 | Emotes schicken, bei sich ausblenden | | ✓ | ✓ |
@@ -399,7 +403,7 @@ Betrifft das dein Gerät als Gruppenbesitzer: Tritt mit dem Code wieder bei, öf
 
 **Testen im normalen Browser-Tab** – Hänge `?dev` an die Adresse (`…/spieleabend/?dev`). Das überspringt nur den Installations-Hinweis; der Gruppencode wird trotzdem verlangt. In einem **Inkognito-Fenster** kannst du so am PC als zweite Person mitspielen und z. B. dein eigenes Quiz testen. (Ein normales zweites Fenster gilt als dieselbe Person.) Die Test-Person entfernst du danach unter **Mitglieder verwalten**.
 
-**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.11.0), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
+**Updates** – Geänderte Dateien einfach wieder ins Repository hochladen. Die App holt sich beim nächsten Öffnen die neue Version. Hat sich `database.rules.json` geändert (zuletzt in Version 2.12.0), füge die Regeln wie in Schritt 3 neu ein und klicke **Publish** – sonst funktionieren neue Funktionen wie Rechte, Bilder oder die Themenliste nicht.
 
 ---
 
@@ -465,6 +469,16 @@ Neue Musik: MP3 in `music/` legen und in `music/tracks.js` mit genauer Länge (`
 
 ---
 
+## Kameras
+
+In der Quizwand kann jede Person oben mit dem **Kamera-Knopf** ihr Bild einschalten. Es erscheint in der Spielerliste rechts bei ihrem Namen – bei allen im Raum. Wer die Kamera aus hat, sieht in der Liste aus wie immer. Hat die Moderation ihre Kamera an, steht sie für die anderen ganz oben in der Liste.
+
+- **Nur Bild, kein Ton** – gesprochen wird weiter im Discord.
+- Das Bild geht **direkt von Gerät zu Gerät** (WebRTC), nicht über Firebase und nicht über GitHub. Die Datenbank vermittelt nur den Verbindungsaufbau (ein paar Kilobyte), gespeichert oder aufgezeichnet wird nichts. Verlässt du den Raum, geht deine Kamera aus.
+- Das Bild ist klein (etwa 320 × 240) und braucht pro Person, die es sieht, höchstens rund 0,3 Mbit/s Upload. Bei 5 Leuten also etwa 1,5 Mbit/s – das schafft fast jeder Anschluss.
+- Beim ersten Mal fragt der Browser, ob die App die Kamera benutzen darf. Hast du „Blockieren“ gewählt, erlaubst du sie über das Symbol links neben der Adresse.
+- Kommt zu einer Person keine Verbindung zustande (in der Liste erscheint dann ein **!**), blockiert meist ein Router oder Firmennetz die direkte Verbindung. Dann hilft nur ein TURN-Server als Umweg. Die App kann einen benutzen: In `config.js` kommt dafür in `firebaseConfig` ein Eintrag `turn: { urls: '…', username: '…', credential: '…' }` dazu. Cloudflare bietet so einen Dienst mit 1.000 GB im Monat kostenlos, seine Zugangsdaten gelten aber höchstens 48 Stunden und müssten vor jedem Spieleabend neu erzeugt werden. Für Spieleabende von zuhause aus ist das meist nicht nötig.
+
 ## Grenzen
 
 - **Schutz gegen Fremde:** Rein kommt nur, wer den Gruppencode kennt. Neue Codes müssen mindestens 10 Zeichen haben; ein gewürfelter Code hat rund 2 Milliarden Möglichkeiten – durch Ausprobieren findet ihn niemand.
@@ -492,6 +506,7 @@ Firebase im kostenlosen Spark-Tarif reicht locker: bis zu 100 Geräte gleichzeit
 | `core/emotes.js` | Emotes im Raum und ihre Verwaltung |
 | `core/music.js`, `music/` | Hintergrundmusik: welches Stück wann läuft (gemeinsame Zeitleiste, Überspringen und Pause für alle oder für sich) und das Abspielen; die Stücke stehen in `music/tracks.js` |
 | `core/music-ui.js` | Musik-Leiste oben, Fenster „Musik & Töne“ und „Musik und Effekte anhören“ |
+| `core/cams.js` | Kameras im Raum: Verbindungen von Gerät zu Gerät (WebRTC), Bilder in der Spielerliste |
 | `games/index.js` | Liste der Spiele – hier wird ein neues Spiel eingetragen |
 | `games/werbinich/` | Wer bin ich? (`logic.js` Spielregeln und Rechte, `game.js` Bildschirme, `topics.js` eingebaute Themen, `catalog.js` Themenliste bearbeiten, `images.js` Bilder für Zettel) |
 | `games/quiz/` | Quizwand (`logic.js` Spielregeln und Joker, `library.js` deine Quizze, `studio.js` Editor, `media.js` Bilder/Videos/Töne und Raster, `crop.js` Zuschneiden, `game.js` Bildschirme und Host-Steuerung) |

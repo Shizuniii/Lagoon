@@ -257,6 +257,43 @@
         }
       }
     },
+    "rtc": {
+      "$roomId": {
+        ".write": "auth != null && root.child('members').child(auth.uid).exists() && !newData.exists() && (!root.child('rooms').child($roomId).exists() || root.child('rooms').child($roomId).child('host').val() === auth.uid || root.child('rooms').child($roomId).child('admin').val() === auth.uid)",
+        "cams": {
+          ".read": "auth != null && root.child('members').child(auth.uid).exists() && (root.child('rooms').child($roomId).child('players').child(auth.uid).exists() || root.child('rooms').child($roomId).child('host').val() === auth.uid)",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('members').child(auth.uid).exists() && (!newData.exists() || (root.child('rooms').child($roomId).child('players').child($uid).exists() || root.child('rooms').child($roomId).child('host').val() === $uid))",
+            ".validate": "newData.hasChildren(['at']) && newData.child('at').val() === now",
+            "at": {},
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "sig": {
+          "$to": {
+            ".read": "auth != null && auth.uid === $to && root.child('members').child(auth.uid).exists()",
+            ".write": "auth != null && auth.uid === $to && root.child('members').child(auth.uid).exists() && !newData.exists()",
+            "$msg": {
+              ".write": "auth != null && root.child('members').child(auth.uid).exists() && ((!data.exists() && newData.child('from').val() === auth.uid && (root.child('rooms').child($roomId).child('players').child(auth.uid).exists() || root.child('rooms').child($roomId).child('host').val() === auth.uid) && (root.child('rooms').child($roomId).child('players').child($to).exists() || root.child('rooms').child($roomId).child('host').val() === $to)) || (auth.uid === $to && !newData.exists()))",
+              ".validate": "$msg.matches(/^[a-z0-9-]{6,40}$/) && newData.hasChildren(['from', 'sid', 't', 'at']) && newData.child('from').isString() && newData.child('sid').isString() && newData.child('sid').val().length <= 40 && newData.child('t').isString() && newData.child('t').val().matches(/^(offer|answer)$/) && newData.child('at').val() === now && (!newData.hasChild('d') || (newData.child('d').isString() && newData.child('d').val().length <= 30000))",
+              "from": {},
+              "sid": {},
+              "t": {},
+              "d": {},
+              "at": {},
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "media": {
       "$roomId": {
         ".read": "auth != null && root.child('members').child(auth.uid).exists()",

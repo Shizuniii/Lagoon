@@ -225,8 +225,40 @@ export class Backend {
     return { committed: result.committed, value: result.snapshot ? result.snapshot.val() : null };
   }
 
+  // ---------- Kameras: Verbindungsaufbau (core/cams.js) ----------
+
+  /** Eigene Kamera im Raum an- oder abmelden (geht man offline, verschwindet der Eintrag). */
+  async rtcSetCam(roomId, on) {
+    const r = ref(this.db, `rtc/${roomId}/cams/${this.uid}`);
+    if (on) {
+      await onDisconnect(r).remove();
+      await set(r, { at: serverTimestamp() });
+    } else {
+      await onDisconnect(r).cancel();
+      await remove(r);
+    }
+  }
+
+  /** Brief an eine andere Person (Angebot oder Antwort) */
+  rtcSend(roomId, to, key, msg) {
+    return set(ref(this.db, `rtc/${roomId}/sig/${to}/${key}`), { ...strip(msg), from: this.uid, at: serverTimestamp() });
+  }
+
+  /** Gelesenen Brief aus dem eigenen Briefkasten nehmen */
+  rtcDrop(roomId, key) {
+    return remove(ref(this.db, `rtc/${roomId}/sig/${this.uid}/${key}`));
+  }
+
+  /** Alte Briefe weg; beim Verlassen räumt der Server den Briefkasten selbst auf. */
+  async rtcInboxCleanup(roomId) {
+    const r = ref(this.db, `rtc/${roomId}/sig/${this.uid}`);
+    await onDisconnect(r).remove();
+    await remove(r);
+  }
+
   async deleteRoom(roomId) {
     await remove(ref(this.db, `rooms/${roomId}`));
+    await remove(ref(this.db, `rtc/${roomId}`)).catch(() => {});
     await remove(ref(this.db, `inputs/${roomId}`)).catch(() => {});
     await remove(ref(this.db, `secrets/${roomId}`)).catch(() => {});
     await remove(ref(this.db, `media/${roomId}`)).catch(() => {});

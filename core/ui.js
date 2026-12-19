@@ -23,6 +23,8 @@ export const ICON = {
   video: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/></svg>',
   audio: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   timer: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/></svg>',
+  camera: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5z"/></svg>',
+  card: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="3" width="13" height="18" rx="2.5" transform="rotate(8 12 12)"/><path d="M12.6 8.6l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.3 1.3.4-2.6-1.9-1.8 2.6-.4z" fill="currentColor" stroke="none"/></svg>',
   eye: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   shield: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/></svg>',
   swap: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h13l-3.5-3.5M20 15H7l3.5 3.5"/></svg>',
@@ -105,6 +107,130 @@ export function setHTML(el, html) {
       }
     }
   });
+}
+
+/**
+ * Bildschirmhöhe ausnutzen: Elemente mit data-fit bekommen --fit-h – den Platz von ihrer Oberkante
+ * (oder der von data-fit-target) bis zum unteren Fensterrand, abzüglich data-fit Pixel für das, was
+ * darunter noch zu sehen sein soll (z. B. der Buzzer). So passen Board und Video auf jeden
+ * Bildschirm, ohne dass jemand zoomen muss. data-fit-min: nie kleiner als so viele Pixel.
+ */
+export function fitHeights(root = document) {
+  const vh = window.innerHeight;
+  root.querySelectorAll('[data-fit]').forEach((el) => {
+    const target = (el.dataset.fitTarget && el.querySelector(el.dataset.fitTarget)) || el;
+    if (!target.getClientRects().length) return; // versteckt
+    const top = target.getBoundingClientRect().top + window.scrollY;
+    const h = Math.max(Number(el.dataset.fitMin) || 220, Math.round(vh - top - (Number(el.dataset.fit) || 0)));
+    const v = `${h}px`;
+    if (el.style.getPropertyValue('--fit-h') !== v) el.style.setProperty('--fit-h', v);
+  });
+}
+
+/** Videos merken sich ihr Seitenverhältnis (--ar) – damit sie ohne schwarze Balken groß werden. */
+export function watchVideoRatios() {
+  document.addEventListener(
+    'loadedmetadata',
+    (e) => {
+      const v = e.target;
+      if (!v || v.tagName !== 'VIDEO' || !v.videoWidth || !v.videoHeight) return;
+      const ar = (v.videoWidth / v.videoHeight).toFixed(4);
+      v.style.setProperty('--ar', ar);
+      const box = v.closest('.qmedia');
+      if (box) box.style.setProperty('--ar', ar); // der Rahmen passt sich an – der Vergrößern-Knopf sitzt dann am Bild
+    },
+    true
+  );
+}
+
+// ---------- Kleine Effekte (Punkte fliegen, Konfetti) ----------
+// Liegen in einer eigenen Ebene über der Seite – so überleben sie das Neuzeichnen der Listen.
+
+export const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+function fxLayer() {
+  let el = document.getElementById('fx-layer');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'fx-layer';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.append(el);
+  }
+  return el;
+}
+
+/**
+ * CSS-Animation (Klasse) neu starten – auch wenn sie gerade schon läuft. Die Klasse geht wieder weg,
+ * wenn die eigene Animation des Elements endet – oder nach ms (für Klassen, die nur Kinder bewegen).
+ */
+export function restartAnim(el, cls, ms = 0) {
+  if (!el || reducedMotion()) return;
+  el.classList.remove(cls);
+  void el.offsetWidth; // neu starten
+  el.classList.add(cls);
+  if (ms) {
+    setTimeout(() => el.classList.remove(cls), ms);
+    return;
+  }
+  const done = (e) => {
+    if (e.target !== el) return;
+    el.removeEventListener('animationend', done);
+    el.classList.remove(cls);
+  };
+  el.addEventListener('animationend', done);
+}
+
+/** Text, der über einem Element aufsteigt und verblasst (z. B. „+200“). */
+export function floatText(anchor, text, cls = '') {
+  if (!anchor || reducedMotion() || !anchor.getClientRects().length) return;
+  const r = anchor.getBoundingClientRect();
+  const el = document.createElement('span');
+  el.className = `fx-float ${cls}`;
+  el.textContent = text;
+  el.style.left = `${r.left + r.width / 2}px`;
+  el.style.top = `${r.top}px`;
+  fxLayer().append(el);
+  el.animate(
+    [
+      { transform: 'translate(-50%, 0) scale(0.7)', opacity: 0 },
+      { transform: 'translate(-50%, -14px) scale(1.15)', opacity: 1, offset: 0.2 },
+      { transform: 'translate(-50%, -44px) scale(1)', opacity: 0 },
+    ],
+    { duration: 1400, easing: 'cubic-bezier(.2,.8,.2,1)' }
+  ).onfinish = () => el.remove();
+}
+
+const CONFETTI = ['#ffd84d', '#ff8dbb', '#7fe3b6', '#86ccff', '#ffae63', '#cdb0ff'];
+
+/** Konfetti aus der Mitte eines Elements (oder des Fensters). n: wie viele Schnipsel. */
+export function confetti(anchor = null, n = 60) {
+  if (reducedMotion()) return;
+  const r = anchor && anchor.getClientRects().length ? anchor.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight * 0.6 };
+  const x0 = r.left + r.width / 2;
+  const y0 = r.top + r.height / 2;
+  const layer = fxLayer();
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement('i');
+    el.className = 'fx-confetti';
+    el.style.background = CONFETTI[i % CONFETTI.length];
+    el.style.left = `${x0}px`;
+    el.style.top = `${y0}px`;
+    if (i % 3 === 0) el.style.borderRadius = '50%';
+    layer.append(el);
+    const ang = Math.random() * Math.PI * 2;
+    const power = 90 + Math.random() * (n > 30 ? 260 : 120);
+    const dx = Math.cos(ang) * power;
+    const dy = Math.sin(ang) * power * 0.7 - 120;
+    const spin = (Math.random() - 0.5) * 900;
+    el.animate(
+      [
+        { transform: 'translate(-50%, -50%) rotate(0deg)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${spin / 2}deg)`, opacity: 1, offset: 0.45 },
+        { transform: `translate(calc(-50% + ${dx * 1.3}px), calc(-50% + ${dy + 260}px)) rotate(${spin}deg)`, opacity: 0 },
+      ],
+      { duration: 1300 + Math.random() * 700, easing: 'cubic-bezier(.15,.7,.35,1)' }
+    ).onfinish = () => el.remove();
+  }
 }
 
 export function fmtDuration(ms) {

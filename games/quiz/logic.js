@@ -649,6 +649,19 @@ export function openBuzzer(st, { now, delay = 1500, window = 600 }) {
   });
 }
 
+/**
+ * Host: Buzzer zurückgeben. Wer gerade antwortet (oder für die Staffel wählt), hat nicht gewertet
+ * geantwortet – der Druck zählt nicht, und der Buzzer geht für alle wieder auf, auch für diese Person.
+ */
+export function returnBuzz(st, { now, window = 600 }) {
+  const q = st.q;
+  if (!q || !q.buzz || (q.stage !== 'answer' && q.stage !== 'relay')) return st;
+  return openBuzzer({ ...st, q: { ...q, given: null, relay: null } }, { now, delay: 1500, window });
+}
+
+/** Kann bei dieser Buzzer-Runde gar niemand mehr buzzern? (Dann entscheidet der Host.) */
+export const buzzExhausted = (st) => !!(st.q && st.q.stage === 'buzz' && st.q.buzz && !eligibleForBuzz(st).length);
+
 /** Buzzer jetzt sofort freigeben (Host tippt "Jetzt öffnen"). */
 export function openBuzzerNow(st, { now }) {
   if (!st.q || st.q.stage !== 'buzz' || !st.q.buzz || st.q.buzz.openAt <= now) return st;
@@ -1388,8 +1401,8 @@ export function judge(st, verdicts, { now, custom = {}, window = 600, shares = {
     }
     return closeQuestion(s, { now, winner: null });
   }
-  // Buzzer für alle, die noch nicht dran waren
-  if (!eligibleForBuzz(s).length) return closeQuestion(s, { now, winner: null });
+  // Buzzer für alle, die noch nicht dran waren. Kann niemand mehr buzzern, bleibt die Frage trotzdem
+  // offen: Der Host gibt jemandem den Buzzer zurück oder beendet die Frage selbst.
   return openBuzzer({ ...s, q: { ...s.q, given: null } }, { now, delay: 1500, window });
 }
 
