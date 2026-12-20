@@ -860,9 +860,9 @@ button.tile.open:hover, button.tile.open:focus-visible {
   translate: 0 -3px;
   box-shadow: 0 11px 0 var(--edge3d), 0 22px 26px -10px rgba(0, 0, 0, 0.9);
 }
-button.tile.open:focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
 button.tile.open:active, .tile.picked { transform: scale(0.96); }
 .view-quiz-play button.tile.open { outline: 2px solid var(--c-yellow); outline-offset: 2px; }
+.qboard button.tile.open:focus-visible { outline: 3px solid var(--chalk); outline-offset: 3px; }
 /* Erledigte Felder: eingedrückter, dunkler Knopf; Wert durchgestrichen, darunter wer gepunktet hat */
 .tile.used {
   border-radius: 16px;
@@ -902,7 +902,6 @@ button.tile.open:active, .tile.picked { transform: scale(0.96); }
   font-weight: 800;
   font-size: clamp(0.8rem, 1vw, 1.05rem);
 }
-.tile.used .used-who .swatch { display: none; }
 .tile.used .used-who.none { background: rgba(245, 240, 251, 0.1); color: var(--mist); }
 .tile.used .used-more { font-weight: 800; color: var(--mist); font-size: clamp(0.8rem, 1vw, 1.05rem); }
 button.tile.used { cursor: pointer; transition: box-shadow 140ms ease; }
@@ -1711,6 +1710,9 @@ details.qform-section > summary { cursor: pointer; list-style: revert; }
 }
 .tile.open.final {
   box-shadow: 0 8px 0 var(--edge3d), 0 0 0 3px var(--c-orange), 0 18px 24px -10px rgba(255, 174, 99, 0.6);
+}
+button.tile.open.final:hover, button.tile.open.final:focus-visible {
+  box-shadow: 0 11px 0 var(--edge3d), 0 0 0 3px var(--c-orange), 0 22px 26px -10px rgba(255, 174, 99, 0.7);
 }
 .qmeta .qmeta-mode.final { background: var(--c-orange); color: var(--pen); }
 .qmeta .qmeta-mode.team { background: rgba(134, 204, 255, 0.22); }

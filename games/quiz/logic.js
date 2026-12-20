@@ -10,7 +10,7 @@
 //   order: [uid], turn: uid, scores: {uid: n},
 //   rules: {...}, afterWrong: 'buzzer'|'next'|'none',
 //   board: 0, boards: [{ title, mult, cats: [{ name, values: [..], filled: [..] }] }],
-//   used: { 'b_c_r': { by: uid|null } },
+//   used: { 'b_c_r': { done: true, v?: gespielter Wert, by?: uid, ok?: [uid] } },
 //   q: null | { key, b, c, r, cat, value, text, media, type, options, unit, est, time, mode, picker, stage,
 //               answering, attempt, tried, buzz, deadline, given, results, winner, solution, play,
 //               full, nhints, hintStep, hints: [{ text, media }], hv: { uid: Hinweise beim Abgeben } },
@@ -1415,7 +1415,9 @@ export function closeQuestion(st, { now, winner = null }) {
   if (!q) return st;
   const ok = [...new Set(list(q.results).filter((r) => r.hit).map((r) => r.uid))];
   // done: Ohne Gewinner wäre der Eintrag sonst leer – und leere Einträge lässt die Datenbank weg (Feld wieder offen).
-  const used = { ...(st.used || {}), [q.tile || tileKey(q.b, q.c, q.r)]: { done: true, ...(winner ? { by: winner } : {}), ...(ok.length ? { ok } : {}) } };
+  // v: Wert, mit dem die Frage gespielt wurde (im Endspurt höher als der Feldwert) – fürs erledigte Feld auf dem Board.
+  const val = Number.isFinite(q.value) ? { v: q.value } : {};
+  const used = { ...(st.used || {}), [q.tile || tileKey(q.b, q.c, q.r)]: { done: true, ...val, ...(winner ? { by: winner } : {}), ...(ok.length ? { ok } : {}) } };
   // Joker gelten genau für eine Frage – danach ist ihre Wirkung vorbei.
   let s = { ...st, used, fx: {}, q: { ...q, stage: 'closed', winner: winner || null, answering: null, deadline: null, timeUp: false, closedAt: now } };
   // Kam der Joker gar nicht zum Einsatz, bekommt die Person ihn zurück (geprüft mit dem Stand vor dem Schließen).

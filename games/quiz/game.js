@@ -107,7 +107,7 @@ const hostName = (api, room) => api.memberName(room.host);
 function colorOf(api, room, uid) {
   const st = room && (isHost(api, room) && H.st ? H.st : room.st);
   const c = st && st.colors && st.colors[uid];
-  return typeof c === 'number' ? COLORS[c % COLORS.length] : api.roomColor(room, uid);
+  return Number.isInteger(c) && c >= 0 ? COLORS[c % COLORS.length] : api.roomColor(room, uid);
 }
 
 /** Spielstand: für den Host seine Arbeitskopie (schneller als der Server), sonst der Server-Stand. */
@@ -1302,21 +1302,20 @@ function boardHTML(api, room, st, { mode = 'view' } = {}) {
     const cc = ` style="--cat:${catColor(c)};--i:${c + r + 1}"`;
     if (!filled) return '<div class="tile empty" aria-hidden="true"></div>';
     if (used) {
-      // Erledigt: Wert und wer die Frage hatte (bei Fragen für alle alle mit richtiger Antwort)
-      const winners = Q.list(used.ok).length ? Q.list(used.ok) : used.by ? [used.by] : [];
-      const val = Q.tileValue(st, b, c, r);
+      // Erledigt: Wert und wer gepunktet hat (bei Fragen für alle alle mit richtiger Antwort)
+      const okList = Q.list(used.ok);
+      const winners = okList.length ? okList : used.by ? [used.by] : [];
+      const val = Number.isFinite(used.v) ? used.v : Q.tileValue(st, b, c, r);
+      const chip = (u) => `<span class="used-who" style="--who:var(--${colorOf(api, room, u)})">${esc(u === api.uid ? 'du' : pname(api, room, u))}</span>`;
       const who = winners.length
-        ? winners
-            .slice(0, 3)
-            .map((u) => `<span class="used-who" style="--who:var(--${colorOf(api, room, u)})"><span class="swatch ${colorOf(api, room, u)}"></span>${esc(u === api.uid ? 'du' : pname(api, room, u))}</span>`)
-            .join('') + (winners.length > 3 ? `<span class="used-more">+${winners.length - 3}</span>` : '')
+        ? winners.slice(0, 3).map(chip).join('') + (winners.length > 3 ? `<span class="used-more">+${winners.length - 3}</span>` : '')
         : '<span class="used-who none">niemand</span>';
       const inner = `<span class="used-val">${val}</span><span class="used-list">${who}</span>`;
-            const cls = `tile used ${winners.length ? 'won' : 'nobody'}`;
+      const cls = `tile used ${winners.length ? 'won' : 'nobody'}`;
       const label = `${esc(cat.name)} ${val}, erledigt – ${winners.length ? esc(winners.map((u) => pname(api, room, u)).join(', ')) : 'niemand'}`;
       return mode === 'host'
         ? `<button class="${cls}" data-action="quiz:used-tile" data-key="${key}"${cc} aria-label="${label}">${inner}</button>`
-        : `<div class="${cls}"${cc} aria-label="${label}">${inner}</div>`;
+        : `<div class="${cls}"${cc} role="group" aria-label="${label}">${inner}</div>`;
     }
     const v = final ? Q.finalValue(st, Q.tileValue(st, b, c, r)) : Q.tileValue(st, b, c, r);
     return mode === 'host' || mode === 'pick'
