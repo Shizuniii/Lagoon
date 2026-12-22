@@ -1,0 +1,4 @@
+# Browser-Tests (Python): pip install -r requirements.txt
+playwright>=1.40
+numpy
+pillow

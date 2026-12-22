@@ -1,0 +1,7 @@
+{ "root": true, "extends": "eslint:recommended", "parserOptions": { "ecmaVersion": 2022, "sourceType": "module" }, "env": { "browser": true, "es2022": true, "serviceworker": true },
+  "rules": { "no-unused-vars": ["warn", { "args": "none", "caughtErrors": "none" }], "no-empty": ["warn", { "allowEmptyCatch": true }],
+    "no-use-before-define": ["error", { "functions": false, "classes": true, "variables": false }],
+    "no-loop-func": "warn", "no-self-compare": "error", "no-template-curly-in-string": "warn", "no-unmodified-loop-condition": "warn",
+    "no-unreachable-loop": "warn", "no-constructor-return": "error", "no-promise-executor-return": "warn", "array-callback-return": "warn",
+    "no-duplicate-imports": "error", "no-useless-escape": "warn", "no-useless-catch": "warn", "no-fallthrough": "warn", "default-case-last": "warn",
+    "eqeqeq": ["warn", "smart"], "no-implicit-coercion": "off", "no-return-assign": "off", "no-sequences": "warn", "no-unused-expressions": ["warn", { "allowShortCircuit": true, "allowTernary": true }] } }

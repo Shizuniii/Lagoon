@@ -1,0 +1,21 @@
+{
+  "name": "lagoon-tests",
+  "private": true,
+  "description": "Tests für die Spieleabend-App (Lagoon): Lint, Unit-Tests, Test-Server, Browser-Tests",
+  "scripts": {
+    "lint": "eslint --no-eslintrc -c eslint.json ../app.js ../sw.js ../core ../games ../music",
+    "test:unit": "node --test",
+    "server": "node mock/mock-server.cjs",
+    "fixtures": "python3 fixtures/make_fixtures.py",
+    "test:e2e": "bash run-e2e.sh",
+    "test": "npm run lint && npm run test:unit && npm run test:e2e"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "eslint": "8.57.1",
+    "targaryen": "3.1.0",
+    "ws": "8.23.0"
+  }
+}
